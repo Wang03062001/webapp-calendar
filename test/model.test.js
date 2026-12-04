@@ -174,11 +174,14 @@ test('planned expenses stay outside actual spending and balance; legacy records 
  assert.equal(monthSummary(data,2026,0).expense,300);assert.equal(monthSummary(data,2026,0).planned,0);assert.equal(monthSummary(data,2026,0).balance,800);
 });
 
-test('expense search is accent insensitive and combines period, category and status filters', () => {
+test('expense search is accent insensitive and combines period, category, status and exact-date filters', () => {
  const data=emptyData();data.days['2026-01-01']={note:'',items:[{id:'a',title:'Đóng tiền nhà',amount:100,category:'Nhà ở',status:'planned'},{id:'b',title:'Ăn sáng',amount:10,category:'Ăn uống',status:'paid'}]};
  data.days['2026-02-01']={note:'',items:[{id:'c',title:'Tiền nhà',amount:200,category:'Nhà ở'}]};
  data.days['2027-01-01']={note:'',items:[{id:'d',title:'Tiền nhà',amount:300,category:'Nhà ở'}]};
  assert.deepEqual(expenseRows(data,2026,0,{query:'dong tien nha',category:'Nhà ở',status:'planned'}).map(item=>item.id),['a']);
+ assert.deepEqual(expenseRows(data,2026,0,{date:'2026-01-01'}).map(item=>item.id),['a','b']);
+ assert.deepEqual(expenseRows(data,2026,0,{query:'dong',category:'Nhà ở',status:'planned',date:'2026-01-01'}).map(item=>item.id),['a']);
+ assert.equal(expenseRows(data,2026,0,{date:'2026-01-02'}).length,0);
  assert.equal(expenseRows(data,2026,0,{query:'ăn',category:'Nhà ở'}).length,0);
  assert.deepEqual(expenseRows(data,2026,null,{category:'Nhà ở'}).map(item=>item.id),['c','a']);
 });
