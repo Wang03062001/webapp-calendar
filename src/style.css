@@ -466,3 +466,19 @@ html[data-theme] :is(.account-dialog,.expense-entry) :is(input,select,textarea):
     min-width:0;
   }
 }
+
+/* iOS Safari: constrain the native date control to the filter column. */
+@media(max-width:640px){
+  .expense-filters{width:100%;min-width:0}
+  .expense-filters>label{display:block;min-width:0;width:100%;max-width:100%}
+  .expense-filters #expense-date{
+    display:block;
+    width:100% !important;
+    min-width:0 !important;
+    max-width:100% !important;
+    inline-size:100%;
+    min-inline-size:0;
+    box-sizing:border-box;
+    justify-self:stretch;
+  }
+}
