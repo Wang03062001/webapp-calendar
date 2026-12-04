@@ -36,12 +36,12 @@ export const CATEGORIES = ['Ăn uống', 'Nhà ở', 'Đi lại', 'Mua sắm', '
 export const categoryOf = item => item.category || (item.debtPaymentId ? 'Trả nợ' : 'Khác');
 export const expenseStatus = item => ['planned','cancelled','draft'].includes(item.status)?item.status:'paid';
 export const dayTotal = (day,status='all')=>sumMoney((day?.items||[]).filter(item=>!(item.paymentMethod==='card'&&item.creditTracking)&&!item.cardFeeMonth&&!isCardPayment(item)&&!isTrackingCardPayment(item)&&!isInternalMovement(item)&&!['cancelled','draft'].includes(expenseStatus(item))&&(status==='all'||expenseStatus(item)===status)).map(item=>amount(item.amount)));
-export function expenseRows(data, year, month = null, { query = '', category = '', status = '' } = {}) {
+export function expenseRows(data, year, month = null, { query = '', category = '', status = '', date = '' } = {}) {
   const prefix = month === null ? `${year}-` : `${monthKey(year, month)}-`;
   const fold = value => String(value).toLowerCase().normalize('NFD').replace(/\p{M}/gu, '').replace(/đ/g, 'd');
   return Object.entries(data.days).filter(([key]) => key.startsWith(prefix)).sort(([a], [b]) => b.localeCompare(a))
     .flatMap(([date, day]) => day.items.map(item => ({ ...item, date }))).concat(transferRows(data,prefix)).sort((a,b)=>b.date.localeCompare(a.date))
-    .filter(item => !item.cardFeeMonth && (!query || fold(`${item.title} ${categoryOf(item)}`).includes(fold(query))) && (!category || categoryOf(item) === category) && (!status || expenseStatus(item) === status));
+    .filter(item => !item.cardFeeMonth && (!query || fold(`${item.title} ${categoryOf(item)}`).includes(fold(query))) && (!category || categoryOf(item) === category) && (!status || expenseStatus(item) === status) && (!date || item.date === date));
 }
 export function monthSummary(data, year, month) {
   const prefix = monthKey(year, month);
