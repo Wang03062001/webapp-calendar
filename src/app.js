@@ -52,7 +52,7 @@ const icons = {
 const icon = (name, cls = '') => `<svg class="icon ${cls}" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${icons[name] || icons.calendar}</svg>`;
 const now = new Date(localToday()+'T12:00:00');
 let year = Math.min(2033, Math.max(2026, now.getFullYear())), month = now.getMonth(), day = now.getDate(), view = 'calendar';
-let data = emptyData(), savedTimer, debtFilter = 'all', expenseQuery = '', expenseCategory = '', expenseFilterStatus = '', calendarExpanded = matchMedia('(min-width: 1201px)').matches, searchExpanded = false, analysisExpanded = false;
+let data = emptyData(), savedTimer, debtFilter = 'all', expenseQuery = '', expenseCategory = '', expenseFilterStatus = '', expenseDate = '', calendarExpanded = matchMedia('(min-width: 1201px)').matches, searchExpanded = false, analysisExpanded = false;
 const newExpense = () => ({ id: crypto.randomUUID(), title: '', amount: 0, status: 'planned', category: 'Khác', paymentMethod: 'bank' });
 let creditRole = { userId: null, allowed: false, checked: false, request: 0, pending: null };
 const root = document.querySelector('#app');
@@ -343,10 +343,10 @@ function dayPanel() {
     <div class="note-section"><label for="day-note">${icon('note')} Ghi chú</label><textarea id="day-note" maxlength="20000" placeholder="Ghi chú trong ngày" rows="2">${escape(entry.note)}</textarea></div>`;
 }
 function expenseBrowser() {
-  return `<details class="card expense-browser" ${searchExpanded ? 'open' : ''}><summary>Khoản chi trong tháng</summary><div class="expense-filters"><label>Tìm nội dung<input type="search" id="expense-search" placeholder="Ví dụ: tiền nhà, ăn uống…" value="${escape(expenseQuery)}" /></label><label>Danh mục<select id="expense-category">${categoryOptions(expenseCategory, 'Tất cả danh mục')}</select></label><label>Trạng thái<select id="expense-status"><option value="">Tất cả</option><option value="paid" ${expenseFilterStatus === 'paid' ? 'selected' : ''}>Đã chi</option><option value="planned" ${expenseFilterStatus === 'planned' ? 'selected' : ''}>Dự kiến</option></select></label></div><div id="expense-results" aria-live="polite">${expenseResults()}</div></details>`;
+  return `<details class="card expense-browser" ${searchExpanded ? 'open' : ''}><summary>Khoản chi trong tháng</summary><div class="expense-filters"><label>Tìm nội dung<input type="search" id="expense-search" placeholder="Ví dụ: tiền nhà, ăn uống…" value="${escape(expenseQuery)}" /></label><label>Ngày<input type="date" id="expense-date" aria-label="Lọc khoản chi theo ngày" min="${monthKey(year,month)}-01" max="${monthKey(year,month)}-${String(daysInMonth(year,month)).padStart(2,'0')}" value="${expenseDate}" /></label><label>Danh mục<select id="expense-category">${categoryOptions(expenseCategory, 'Tất cả danh mục')}</select></label><label>Trạng thái<select id="expense-status"><option value="">Tất cả</option><option value="paid" ${expenseFilterStatus === 'paid' ? 'selected' : ''}>Đã chi</option><option value="planned" ${expenseFilterStatus === 'planned' ? 'selected' : ''}>Dự kiến</option></select></label></div><div id="expense-results" aria-live="polite">${expenseResults()}</div></details>`;
 }
 function expenseResults() {
-  const rows = expenseRows(visibleData(), year, month, { query: expenseQuery, category: expenseCategory, status: expenseFilterStatus });
+  const rows = expenseRows(visibleData(), year, month, { query: expenseQuery, category: expenseCategory, status: expenseFilterStatus, date: expenseDate });
   return `<p class="search-summary">${rows.length} giao dịch · Tổng tiền thực chi tháng ${money(periodCash().actualCashOut)} · Tín dụng phát sinh ${money(periodCash().creditTotal)}</p><div class="expense-search-list">${rows.map(item => `<article class="expense-result"><button data-open-day="${item.date}"><time>${item.date.split('-').reverse().join('/')}</time><span><strong translate="no">${escape(item.title || 'Chưa đặt tên')}</strong><small>${escape(walletName(data,walletSource(data,item)))} · ${escape(categoryOf(item))} · ${expenseStatus(item)==='cancelled'?'Đã hủy':expenseStatus(item)==='paid'?(item.paymentMethod==='card'?'Đã phát sinh tín dụng':'Đã thanh toán'):'Dự kiến'}</small></span><strong data-money-kind="${moneyKind(item)}">${money(item.amount)}</strong></button>${!protectedExpense(item)&&!isExpenseDraft(item.date,item)?`<button class="text-button edit-expense" data-edit-expense="${escape(item.id)}" data-expense-date="${item.date}">Sửa nội dung</button>`:protectedExpense(item)?`<small class="linked-note">${item.debtPaymentId?'Sửa/hủy trong Khoản vay khác.':item.obligationId?'Sửa/hủy trong Nền tảng an toàn.':item.legacyTransferId?'Chuyển nguồn nội bộ.':'Sửa/hủy trong Thẻ & sao kê.'}</small>`:'<small class="linked-note">Bản nháp chưa được xác nhận lưu.</small>'}</article>`).join('') || '<p>Không có khoản chi khớp bộ lọc.</p>'}</div>`;
 }
 function yearView() {
@@ -393,7 +393,7 @@ root.addEventListener('click', async event => {
   }
   if(button.dataset.editExpense){if(canEdit())showExpenseDialog(financeContext(),button.dataset.expenseDate,button.dataset.editExpense,expenseEditor);return;}
   if(button.dataset.safetyAction){if(!canEdit()||!moduleEnabled(data,'safety')&&!separateWallets(data))return;if(separateWallets(data)&&['allocate','release'].includes(button.dataset.safetyAction)){showWalletDialog(financeContext(),'transfer',button.dataset.safetyAction==='allocate'?{to:fundWallet(button.dataset.safetyId)}:{from:fundWallet(button.dataset.safetyId)});return;}if(button.dataset.safetyAction==='payDebt'){openDebtDialog(button.dataset.safetyId);return;}showSafetyDialog(financeContext(),button.dataset.safetyAction,button.dataset.safetyId||'',selectedKey());return;}
-  if(button.dataset.region){if(!canEdit()||cloud.inFlight||!availableRegions(cloud.data).includes(button.dataset.region))return;document.querySelectorAll('dialog').forEach(d=>d.close());regionEpoch++;activeRegion=button.dataset.region;data=readBook(cloud.data,activeRegion);view='calendar';expenseQuery='';expenseCategory='';render();return;}
+  if(button.dataset.region){if(!canEdit()||cloud.inFlight||!availableRegions(cloud.data).includes(button.dataset.region))return;document.querySelectorAll('dialog').forEach(d=>d.close());regionEpoch++;activeRegion=button.dataset.region;data=readBook(cloud.data,activeRegion);view='calendar';expenseQuery='';expenseCategory='';expenseDate='';render();return;}
   if(button.dataset.editReceipt){if(moduleEnabled(data,'receipts'))showCashEntry(financeContext(),selectedKey(),'editReceipt',button.dataset.editReceipt);return;}
   if(button.dataset.editReceivable){if(moduleEnabled(data,'receivables'))showCashEntry(financeContext(),selectedKey(),'editLoan',button.dataset.editReceivable);return;}
   if(button.dataset.removeReceivable){if(moduleEnabled(data,'receivables'))showCashEntry(financeContext(),selectedKey(),'removeLoan',button.dataset.removeReceivable);return;}
@@ -405,12 +405,12 @@ root.addEventListener('click', async event => {
   if (button.dataset.editDebt) { openDebtDialog(button.dataset.editDebt, 'edit'); return; }
   if (button.dataset.removeDebt) { openDebtDialog(button.dataset.removeDebt, 'delete'); return; }
   if (button.dataset.cancelPayment) { openDebtDialog(button.dataset.debtId, 'cancel', button.dataset.cancelPayment); return; }
-  if (button.dataset.year) { year = +button.dataset.year; day = Math.min(day, daysInMonth(year, month)); render(); }
-  if (button.dataset.month !== undefined) { month = +button.dataset.month; day = Math.min(day, daysInMonth(year, month)); render(); }
+  if (button.dataset.year) { year = +button.dataset.year; day = Math.min(day, daysInMonth(year, month)); expenseDate=''; render(); }
+  if (button.dataset.month !== undefined) { month = +button.dataset.month; day = Math.min(day, daysInMonth(year, month)); expenseDate=''; render(); }
   if (button.dataset.day) { day = +button.dataset.day; render(); }
   if (button.dataset.view) { view = button.dataset.view; render(); }
-  if (button.dataset.openMonth !== undefined) { month = +button.dataset.openMonth; day = Math.min(day, daysInMonth(year, month)); view = 'calendar'; render(); }
-  if (button.dataset.openDay) { [year, month, day] = button.dataset.openDay.split('-').map(Number); month--; view = 'calendar'; render(); }
+  if (button.dataset.openMonth !== undefined) { month = +button.dataset.openMonth; day = Math.min(day, daysInMonth(year, month)); expenseDate=''; view = 'calendar'; render(); }
+  if (button.dataset.openDay) { [year, month, day] = button.dataset.openDay.split('-').map(Number); month--; expenseDate=''; view = 'calendar'; render(); }
   if(button.dataset.delete!==undefined&&isCreditItem(currentDay().items[+button.dataset.delete]||{})){
     const item=currentDay().items[+button.dataset.delete],region=activeRegion,actor=cloud.user?.id,date=selectedKey();
     if(!await refreshCreditRole(true)||region!==activeRegion||actor!==cloud.user?.id||date!==selectedKey()||currentDay().items[+button.dataset.delete]!==item)return;
@@ -459,12 +459,12 @@ root.addEventListener('click', async event => {
       if (targetMonth < 0) { index--; targetMonth = 11; }
       if (targetMonth > 11) { index++; targetMonth = 0; }
       if (index < 0 || index >= years().length) return;
-      year = years()[index]; month = targetMonth; day = Math.min(day, daysInMonth(year, month)); render(); break;
+      year = years()[index]; month = targetMonth; day = Math.min(day, daysInMonth(year, month)); expenseDate=''; render(); break;
     }
     case 'today': {
       const actual=new Date(localToday()+'T12:00:00');
       if (!years().includes(actual.getFullYear())) { notify('Thêm năm hiện tại để xem hôm nay.'); break; }
-      year = actual.getFullYear(); month = actual.getMonth(); day = actual.getDate(); render(); break;
+      year = actual.getFullYear(); month = actual.getMonth(); day = actual.getDate(); expenseDate=''; render(); break;
     }
     case 'export': {
       const context=financeContext();
@@ -488,6 +488,7 @@ async function handleInput(event) {
   if (!canEdit()) return;
   const target = event.target;
   if (target.id === 'expense-search') { expenseQuery = target.value; document.querySelector('#expense-results').innerHTML = expenseResults(); return; }
+  if (target.id === 'expense-date') { expenseDate = target.value; document.querySelector('#expense-results').innerHTML = expenseResults(); return; }
   if(target.dataset.field&&['date','month'].includes(target.type))target.setCustomValidity('');
   if (['date','month'].includes(target.type) && !target.checkValidity()) {rememberExpenseInput(target);return;}
   if (target.hasAttribute('data-money')) {
@@ -546,7 +547,7 @@ root.addEventListener('change', async event => {
   if (target.dataset.debtPay) { target.checked = false; openDebtDialog(target.dataset.debtPay); return; }
   if(target.id==='safety-date'){if(target.reportValidity()&&target.value){const [y,m,d]=target.value.split('-').map(Number);if(!years().includes(y)){notify('Thêm năm vào sổ trước khi xem ngày này.');return;}year=y;month=m-1;day=d;render();}return;}
   if (target.id === 'day-select') { if (target.reportValidity() && target.value) { [year, month, day] = target.value.split('-').map(Number); month--; render(); } return; }
-  if (target.id === 'year-select') { year = +target.value; day = Math.min(day, daysInMonth(year, month)); render(); }
+  if (target.id === 'year-select') { year = +target.value; day = Math.min(day, daysInMonth(year, month)); expenseDate=''; render(); }
   if (target.hasAttribute('data-money')) formatMoneyInput(target);
   if (target.id === 'import-file' && target.files[0]) {
     try {
@@ -585,7 +586,7 @@ const cloud = new SyncController(authClient, localStorage, {
     if(regionUser!==cloud.user?.id){regionUser=cloud.user?.id||null;activeRegion='foreign';}
     if(!availableRegions(next).includes(activeRegion)){
       document.querySelectorAll('dialog').forEach(d=>d.close());regionEpoch++;
-      activeRegion=availableRegions(next)[0];view='calendar';expenseQuery='';expenseCategory='';
+      activeRegion=availableRegions(next)[0];view='calendar';expenseQuery='';expenseCategory='';expenseDate='';
     }
     data = readBook(next,activeRegion); creditWritePending=false;
     syncAccountProfile(); syncCreditRole(); render();
@@ -662,7 +663,7 @@ function financeContext() {
     getUserLabel:()=>{check();return cloud.user?.email||actor;},
     getRegionLabel:()=>{check();return region==='vietnam'?'Việt Nam':'Nước ngoài';},
     openReset:()=>{check();showResetDialog(financeContext());},
-    resetDocument:async(next,start)=>{check();if(creditDocument(next)!==creditDocument(cloud.data)&&!hasCreditAccess())throw Error('Cần quyền admin đã xác minh để xóa dữ liệu tín dụng cũ.');document.querySelectorAll('dialog:not(#reset-dialog)').forEach(d=>d.close());await cloud.resetConfirmed(next);regionEpoch++;[year,month,day]=start.split('-').map(Number);month--;view='calendar';expenseQuery='';expenseCategory='';data=readBook(cloud.data,activeRegion);render();},
+    resetDocument:async(next,start)=>{check();if(creditDocument(next)!==creditDocument(cloud.data)&&!hasCreditAccess())throw Error('Cần quyền admin đã xác minh để xóa dữ liệu tín dụng cũ.');document.querySelectorAll('dialog:not(#reset-dialog)').forEach(d=>d.close());await cloud.resetConfirmed(next);regionEpoch++;[year,month,day]=start.split('-').map(Number);month--;view='calendar';expenseQuery='';expenseCategory='';expenseDate='';data=readBook(cloud.data,activeRegion);render();},
     commit:()=>{check();return cloud.commit();},getStatus:()=>cloud.status};
 }
 
