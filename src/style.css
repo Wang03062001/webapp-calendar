@@ -426,3 +426,43 @@ html[data-theme] :is(.account-dialog,.expense-entry) :is(input,select,textarea):
  :is(button,summary,input,select,textarea):focus-visible { outline: 3px solid Highlight; }
  .wallet-grid article { background-image: none; }
 }
+
+/* Mobile layout fixes: prevent expense filter overlap and keep toolbar on one row. */
+@media(max-width:640px){
+  html,body{max-width:100%;overflow-x:hidden}
+  main,.page,.card{min-width:0;max-width:100%}
+  .topbar{min-width:0;overflow:hidden}
+  .top-actions{
+    display:flex;
+    flex-wrap:nowrap;
+    justify-content:flex-start;
+    width:100%;
+    min-width:0;
+    overflow-x:auto;
+    overflow-y:hidden;
+    padding:2px 0 5px;
+    gap:8px;
+    scrollbar-width:none;
+    -webkit-overflow-scrolling:touch;
+  }
+  .top-actions::-webkit-scrollbar{display:none}
+  .top-actions>*{flex:0 0 auto}
+  .top-actions .button-text{display:none}
+  .expense-filters{
+    grid-template-columns:minmax(0,1fr);
+    gap:10px;
+  }
+  .expense-filters>label,
+  .expense-filters>label:first-child{
+    grid-column:1;
+    min-width:0;
+    width:100%;
+  }
+  .expense-filters input,
+  .expense-filters select{
+    display:block;
+    width:100%;
+    max-width:100%;
+    min-width:0;
+  }
+}
