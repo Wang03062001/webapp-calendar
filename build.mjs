@@ -4,4 +4,5 @@ await copyFile('index.html', 'dist/index.html');
 await copyFile('favicon.svg', 'dist/favicon.svg');
 await copyFile('.nojekyll', 'dist/.nojekyll');
 await cp('src', 'dist/src', { recursive: true });
+await cp('public', 'dist/public', { recursive: true });
 console.log('Static production build created in dist/');
