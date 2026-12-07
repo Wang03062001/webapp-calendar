@@ -1,0 +1,18 @@
+{
+  "id": "./",
+  "name": "Chi tiêu và thu nhập",
+  "short_name": "Tài chính",
+  "description": "Lịch cá nhân quản lý lương, thưởng và kế hoạch chi tiêu từ năm 2026 đến 2033.",
+  "lang": "vi",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#f3f7fa",
+  "theme_color": "#078f73",
+  "icons": [
+    { "src": "./public/assets/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "./public/assets/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "./public/assets/icon-maskable-192.png", "sizes": "192x192", "type": "image/png", "purpose": "maskable" },
+    { "src": "./public/assets/icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}

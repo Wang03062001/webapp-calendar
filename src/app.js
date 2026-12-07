@@ -150,7 +150,7 @@ function render() {
   const pageTitle = ({ calendar: 'Thu chi & kỳ lương', year: 'Tổng kết năm', debts: 'Khoản vay khác', credit: 'Thẻ & sao kê', safety:'Nền tảng an toàn' })[view];
   root.innerHTML = `
     <aside class="sidebar">
-      <a class="brand" href="#" aria-label="Tài chính cá nhân"><img class="brand-logo" src="/public/assets/finance-app-logo.webp" alt="" width="38" height="38" /><span>Tài chính cá nhân<span class="brand-sub"></span></span></a>
+      <a class="brand" href="#" aria-label="Tài chính cá nhân"><img class="brand-logo" src="./public/assets/finance-app-logo.png" alt="" width="38" height="38" decoding="async" /><span>Tài chính cá nhân<span class="brand-sub"></span></span></a>
       <div class="workspace-label">KHÔNG GIAN CÁ NHÂN</div>
       <nav aria-label="Điều hướng chính">
         <button class="nav-item ${view === 'calendar' ? 'active' : ''}" data-view="calendar">${icon('calendar')} Thu chi & kỳ lương</button>
