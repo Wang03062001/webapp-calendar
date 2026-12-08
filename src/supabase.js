@@ -71,9 +71,10 @@ export class SupabaseClient {
   async isAdmin() { return this.request('/rest/v1/rpc/calendar_is_admin', { method: 'POST', body: {}, token: await this.token() }); }
   async accountAction(body) { return this.request('/functions/v1/account-settings', { method: 'POST', body, token: await this.token() }); }
   async adminAction(body) { return this.request('/functions/v1/admin-accounts', { method: 'POST', body, token: await this.token() }); }
-  async updatePassword(password) { return this.request('/auth/v1/user', { method: 'PUT', body: { password }, token: await this.token() }); }
+  async updatePassword(password, token = null) { return this.request('/auth/v1/user', { method: 'PUT', body: { password }, token: token || await this.token() }); }
   async requestRecovery(email) { return this.request('/auth/v1/recover', { method: 'POST', body: { email } }); }
-  async verifyRecovery(email, token) { return this.acceptSession(await this.request('/auth/v1/verify', { method: 'POST', body: { email, token, type: 'recovery' } })); }
+  async verifyRecovery(email, token) { return this.request('/auth/v1/verify', { method: 'POST', body: { email, token, type: 'recovery' } }); }
+  async revokeToken(token) { if (token) try { await this.request('/auth/v1/logout?scope=local', { method: 'POST', token }); } catch { /* Best-effort revocation of unused recovery session. */ } }
   async profile() { const user = await this.user(); return (await this.request(`/rest/v1/calendar_profiles?user_id=eq.${user.id}&select=username,display_name&limit=1`, { token: await this.token() }))[0] || null; }
   async signOut() {
     const session = this.session;

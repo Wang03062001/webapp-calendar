@@ -735,12 +735,17 @@ function showAccount(initialMode = 'signin') {
 
 // Supabase email confirmation redirects back with a session in the URL fragment.
 const authHash = new URLSearchParams(location.hash.slice(1));
+const isRecoveryHash = authHash.get('type') === 'recovery';
+let recoverySession = null;
 if (authHash.has('access_token') && authHash.has('refresh_token')) {
-  authClient.acceptSession({ access_token: authHash.get('access_token'), refresh_token: authHash.get('refresh_token'), expires_in: Number(authHash.get('expires_in')) || 3600 });
+  const hashSession = { access_token: authHash.get('access_token'), refresh_token: authHash.get('refresh_token'), expires_in: Number(authHash.get('expires_in')) || 3600 };
+  if (isRecoveryHash) recoverySession = hashSession;
+  else authClient.acceptSession(hashSession);
   history.replaceState(null, '', location.pathname + location.search);
 }
 render();
-if (authClient.session) cloud.open().then(() => { if (authHash.get('type') === 'recovery' && cloud.user) showPasswordReset(authClient); });
+if (recoverySession) showPasswordReset(authClient, { recoverySession, onCompleted: () => cloud.open() });
+else if (authClient.session) cloud.open();
 window.addEventListener('online', () => { cloud.refresh(); void refreshCreditRole(true); });
 window.addEventListener('focus', () => { renderCurrentWallet();refreshActualDay();if (cloud.user) void refreshCreditRole(true); });
 document.addEventListener('visibilitychange', () => { if (!document.hidden) { renderCurrentWallet();refreshActualDay();cloud.refresh(); if (cloud.user) void refreshCreditRole(true); } });

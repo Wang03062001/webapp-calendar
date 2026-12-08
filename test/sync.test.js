@@ -215,3 +215,24 @@ test('Auth surfaces GoTrue v2 error_code even when numeric HTTP status code is p
  }
 });
 
+test('verifyRecovery does not persist a session until password reset completes and supports token revocation',async()=>{
+ const store=storage(),requests=[];
+ const client=new SupabaseClient({url:'https://example.supabase.co',key:'public'},store,async(url,options)=>{
+  requests.push({url,method:options.method,auth:options.headers.Authorization});
+  if(url.endsWith('/auth/v1/verify'))return new Response(JSON.stringify({access_token:'rec-tok',refresh_token:'rec-ref',expires_in:3600}));
+  return new Response(JSON.stringify({}));
+ });
+ const recovery=await client.verifyRecovery('user@example.com','123456');
+ assert.equal(recovery.access_token,'rec-tok');
+ assert.equal(client.session,null);
+ assert.equal(store.getItem(client.sessionKey),null);
+ await client.updatePassword('new-secret-123',recovery.access_token);
+ assert.equal(requests[1].method,'PUT');
+ assert.equal(requests[1].auth,'Bearer rec-tok');
+ assert.equal(client.session,null);
+ await client.revokeToken(recovery.access_token);
+ assert.match(requests[2].url,/\/auth\/v1\/logout\?scope=local$/);
+ assert.equal(requests[2].auth,'Bearer rec-tok');
+});
+
+

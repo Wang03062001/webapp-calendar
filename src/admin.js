@@ -60,15 +60,26 @@ export async function showAdmin(client, currentUserId, onUpdated) {
   await load();
 }
 
-export function showPasswordReset(client) {
+export function showPasswordReset(client, { recoverySession = null, onCompleted = null } = {}) {
   const dialog = document.createElement('dialog'); dialog.className = 'account-dialog';
   dialog.innerHTML = '<button class="dialog-close" aria-label="Đóng">×</button><h2>Đặt mật khẩu mới</h2><form><label>Mật khẩu mới<input name="password" type="password" minlength="8" required autocomplete="new-password" /></label><label>Nhập lại mật khẩu<input name="confirm" type="password" minlength="8" required autocomplete="new-password" /></label><button class="account-submit" type="submit">Lưu mật khẩu mới</button></form><p role="status" aria-live="polite"></p>';
-  document.body.append(dialog); dialog.showModal(); dialog.querySelector('.dialog-close').onclick = () => dialog.close();
+  let changed = false;
+  document.body.append(dialog); dialog.showModal();
+  dialog.querySelector('.dialog-close').onclick = () => dialog.close();
+  dialog.addEventListener('close', () => {
+    if (recoverySession && !changed) void client.revokeToken?.(recoverySession.access_token);
+    dialog.remove();
+  });
   dialog.querySelector('form').onsubmit = async event => {
     event.preventDefault(); const form = event.target, message = dialog.querySelector('[role="status"]');
     if (form.elements.password.value !== form.elements.confirm.value) { message.textContent = 'Hai mật khẩu chưa khớp.'; return; }
     form.querySelector('button').disabled = true;
-    try { await client.updatePassword(form.elements.password.value); form.reset(); form.hidden = true; message.textContent = 'Đã đổi mật khẩu. Bạn có thể đóng cửa sổ này và tiếp tục sử dụng.'; }
+    try {
+      await client.updatePassword(form.elements.password.value, recoverySession?.access_token || null);
+      changed = true;
+      if (recoverySession) { client.acceptSession(recoverySession); await onCompleted?.(); }
+      form.reset(); form.hidden = true; message.textContent = 'Đã đổi mật khẩu. Bạn có thể đóng cửa sổ này và tiếp tục sử dụng.';
+    }
     catch (error) { message.textContent = error.message; }
     finally { form.querySelector('button').disabled = false; }
   };
@@ -78,6 +89,7 @@ export function showRecovery(client, onVerified, onBack) {
   const dialog = document.createElement('dialog'); dialog.className = 'account-dialog';
   dialog.innerHTML = '<button class="dialog-close" aria-label="Đóng">×</button><h2>Quên mật khẩu</h2><form><label>Email<input name="email" type="email" required autocomplete="email" /></label><div class="recovery-code" hidden><label>Mã trong email<input name="code" type="text" inputmode="numeric" autocomplete="one-time-code" /></label></div><button class="account-submit">Gửi mã</button></form><button type="button" class="forgot-password recovery-back">Quay lại đăng nhập</button><p role="status" aria-live="polite"></p>';
   document.body.append(dialog); dialog.showModal(); dialog.querySelector('.dialog-close').onclick = () => dialog.close();
+  dialog.addEventListener('close', () => dialog.remove());
   dialog.querySelector('.recovery-back').onclick = () => { dialog.close(); onBack?.(); };
   let sent = false;
   dialog.querySelector('form').onsubmit = async event => {
@@ -89,8 +101,8 @@ export function showRecovery(client, onVerified, onBack) {
         dialog.querySelector('.recovery-code').hidden = false; form.elements.code.required = true;
         button.textContent = 'Xác nhận mã'; status.textContent = 'Mã được gửi nếu email đã đăng ký.';
       } else {
-        await client.verifyRecovery(email, form.elements.code.value.trim()); dialog.close();
-        await onVerified(); showPasswordReset(client);
+        const recoverySession = await client.verifyRecovery(email, form.elements.code.value.trim()); dialog.close();
+        showPasswordReset(client, { recoverySession, onCompleted: onVerified });
       }
     } catch (error) { status.textContent = error.message; }
     finally { button.disabled = false; }
