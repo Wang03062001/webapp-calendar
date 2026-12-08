@@ -685,8 +685,10 @@ Hai mật khẩu chưa khớp.|Passwords do not match.|パスワードが一致�
 Mã được gửi nếu email đã đăng ký.|A code is sent if the email is registered.|登録済みメールの場合、コードを送信します。|등록된 이메일이면 코드를 전송합니다.|若該電子郵件已註冊，將寄送驗證碼。
 Email hoặc mật khẩu chưa đúng.|Incorrect email or password.|メールまたはパスワードが違います。|이메일 또는 비밀번호가 올바르지 않습니다.|電子郵件或密碼不正確。
 Hãy xác nhận email trước khi đăng nhập.|Confirm your email before signing in.|ログイン前にメールを確認してください。|로그인 전에 이메일을 인증하세요.|登入前請先驗證電子郵件。
+Tài khoản đang bị khóa.|This account is disabled.|このアカウントは無効化されています。|이 계정은 비활성화되어 있습니다.|此帳戶已停用。
 Bạn đã thử quá nhiều lần. Hãy chờ một lát rồi thử lại.|Too many attempts. Wait a moment and try again.|試行回数が多すぎます。しばらく待って再試行してください。|시도 횟수가 너무 많습니다. 잠시 후 다시 시도하세요.|嘗試次數過多，請稍候再試。
 Mật khẩu chưa đủ mạnh. Hãy dùng ít nhất 8 ký tự.|Use a stronger password with at least 8 characters.|8文字以上の強いパスワードにしてください。|8자 이상의 강력한 비밀번호를 사용하세요.|請使用至少 8 個字元的強密碼。
+Mật khẩu mới phải khác mật khẩu hiện tại.|New password must differ from your current password.|新しいパスワードは現在のパスワードと異なるものにしてください。|새 비밀번호는 현재 비밀번호와 달라야 합니다.|新密碼必須與目前密碼不同。
 Mã xác nhận không đúng hoặc đã hết hạn. Hãy yêu cầu mã mới.|Code is incorrect or expired. Request a new one.|コードが違うか期限切れです。新しいコードを要求してください。|코드가 틀렸거나 만료되었습니다. 새 코드를 요청하세요.|驗證碼錯誤或已過期，請重新取得。
 Tên tài khoản đã được dùng, bị dành riêng hoặc không hợp lệ.|Username is taken, reserved or invalid.|ユーザー名は使用済み・予約済み、または無効です。|이미 사용 중이거나 예약된 또는 유효하지 않은 사용자 이름입니다.|使用者名稱已被使用、保留或無效。
 Chưa hoàn tất xác nhận email mới.|New email verification is not complete.|新しいメールの確認が未完了です。|새 이메일 확인이 완료되지 않았습니다.|尚未完成新電子郵件驗證。

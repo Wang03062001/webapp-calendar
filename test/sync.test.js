@@ -198,3 +198,20 @@ test('regional documents sync as a single revision without dropping the inactive
  const next=structuredClone(sync.data);next.regional.vietnam.goals['2026']=3;await sync.commitConfirmed(next);assert.equal(sync.data.goals['2026'],1);assert.equal(sync.data.regional.vietnam.goals['2026'],3);
  client.load=async()=>({data:saved,revision:sync.revision});await sync.refresh();assert.equal(sync.data.regional.vietnam.goals['2026'],3);
 });
+
+test('Auth surfaces GoTrue v2 error_code even when numeric HTTP status code is present in JSON body',async()=>{
+ const cases=[
+  [400,{code:400,error_code:'invalid_credentials',msg:'Invalid login credentials'},'invalid_credentials','Email hoặc mật khẩu chưa đúng.'],
+  [400,{error:'invalid_grant',error_description:'Invalid login credentials'},'invalid_grant','Email hoặc mật khẩu chưa đúng.'],
+  [400,{code:400,error_code:'email_not_confirmed',msg:'Email not confirmed'},'email_not_confirmed','Hãy xác nhận email trước khi đăng nhập.'],
+  [400,{code:400,error_code:'user_banned',msg:'User is banned'},'user_banned','Tài khoản đang bị khóa.'],
+  [422,{code:422,error_code:'weak_password',msg:'Password is too weak'},'weak_password','Mật khẩu chưa đủ mạnh. Hãy dùng ít nhất 8 ký tự.'],
+  [422,{code:422,error_code:'same_password',msg:'New password should be different'},'same_password','Mật khẩu mới phải khác mật khẩu hiện tại.'],
+  [403,{code:403,error_code:'otp_expired',msg:'Token has expired or is invalid'},'otp_expired','Mã xác nhận không đúng hoặc đã hết hạn. Hãy yêu cầu mã mới.'],
+ ];
+ for(const [status,body,expectedCode,expectedMessage] of cases){
+  const client=new SupabaseClient({url:'https://example.supabase.co',key:'public'},storage(),async()=>new Response(JSON.stringify(body),{status}));
+  await assert.rejects(client.signIn('user@example.com','secret123'),error=>error.code===expectedCode&&error.message===expectedMessage);
+ }
+});
+

@@ -20,16 +20,18 @@ export class SupabaseClient {
     const text = await response.text();
     let result; try { result = text ? JSON.parse(text) : null; } catch { result = null; }
     if (!response.ok) {
-      const rawCode = String(result?.code || result?.error_code || response.status);
+      const rawCode = String(result?.error_code || (typeof result?.code === 'string' && result.code) || result?.error || result?.code || response.status);
       const code = path === '/rest/v1/rpc/save_calendar_document' && (rawCode === 'PT409' || response.status === 409 && rawCode === '409') ? '40001' : rawCode;
       if (path === '/rest/v1/rpc/calendar_username_available') throw new CloudError('Chưa thiết lập tên tài khoản. Chủ project cần chạy admin-setup.sql.', code);
       let message = 'Không thể đồng bộ. Hãy kiểm tra cấu hình Supabase và thử lại.';
       if (code === '40001') message = 'Dữ liệu đã thay đổi trên thiết bị khác. Bản nháp của bạn được giữ lại; hãy xuất bản nháp trước khi tải bản trên đám mây.';
       else if (['PGRST205', 'PGRST202', '42P01', '42883'].includes(code)) message = 'Chưa có bảng đồng bộ. Chủ project cần chạy file supabase/setup.sql trong SQL Editor.';
-      else if (code === 'invalid_credentials') message = 'Email hoặc mật khẩu chưa đúng.';
+      else if (['invalid_credentials', 'invalid_grant'].includes(code)) message = 'Email hoặc mật khẩu chưa đúng.';
       else if (code === 'email_not_confirmed') message = 'Hãy xác nhận email trước khi đăng nhập.';
-      else if (code === 'over_email_send_rate_limit' || response.status === 429) message = 'Bạn đã thử quá nhiều lần. Hãy chờ một lát rồi thử lại.';
+      else if (code === 'user_banned') message = 'Tài khoản đang bị khóa.';
+      else if (['over_email_send_rate_limit', 'over_request_rate_limit'].includes(code) || response.status === 429) message = 'Bạn đã thử quá nhiều lần. Hãy chờ một lát rồi thử lại.';
       else if (code === 'weak_password') message = 'Mật khẩu chưa đủ mạnh. Hãy dùng ít nhất 8 ký tự.';
+      else if (code === 'same_password') message = 'Mật khẩu mới phải khác mật khẩu hiện tại.';
       else if (code === 'otp_expired') message = 'Mã xác nhận không đúng hoặc đã hết hạn. Hãy yêu cầu mã mới.';
       else if (path.startsWith('/auth/v1/signup') && response.status >= 400) message = 'Chưa tạo được tài khoản. Tên tài khoản có thể đã được dùng, bị dành riêng, hoặc chưa chạy admin-setup.sql.';
       else if (response.status === 401) message = 'Phiên đăng nhập hoặc cấu hình public key không hợp lệ. Hãy đăng nhập lại.';
