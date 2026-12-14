@@ -200,7 +200,7 @@ function statsContent() {
 }
 function dashboardCharts() {
  const d=periodCash(),values=[['Tiền vào thực tế',d.actualCashIn,'income'],['Chi trực tiếp từ ngân hàng',sumMoney(d.outflows.filter(r=>r.type==='direct'&&r.source==='bank').map(r=>r.amount)),'bank'],['Chi tiền mặt',sumMoney(d.outflows.filter(r=>r.type==='direct'&&r.source==='cash').map(r=>r.amount)),'cash'],...(separateWallets(actualData())?['savings',...(actualData().safety?.funds||[]).map(f=>fundWallet(f.id))].map(key=>['Chi từ '+walletName(actualData(),key),sumMoney(d.outflows.filter(r=>r.type==='direct'&&r.source===key).map(r=>r.amount)),key]):[]),...(d.savingsDeposited&&!separateWallets(actualData())?[['Chuyển vào tiết kiệm',d.savingsDeposited,'savings']]:[]),...(hasCreditAccess()?[['Thanh toán thẻ',d.cardPaid,'payment']]:[]),['Trả nợ khác',d.debtTotal,'payment'],[separateWallets(actualData())?'Tổng tiền cuối kỳ':'Tài sản cuối kỳ',d.closingCash,'']];
- const chart=(title,rows,{source,total,compare=false}={})=>{
+ const chart=(title,rows,{source,total,combinedTotal=total,compare=false}={})=>{
   const normalized=rows.map(row=>Array.isArray(row)?{label:row[0],actual:row[1],total:row[1],kind:row[2]}:row);
   const max=Math.max(1,...normalized.map(row=>Math.abs(row.total??row.actual??0)));
   return '<section class="chart-card compact-chart '+(source?'source-category-chart':'cashflow-chart')+'" '+(source?'data-source-chart="'+escape(source)+'"':'')+'><div class="chart-heading"><h2 '+(source?.startsWith('fund:')?'translate="no"':'')+'>'+title+'</h2><span class="tag">__CASH__</span></div>'
@@ -209,7 +209,7 @@ function dashboardCharts() {
       const actual=row.actual??0,combined=row.total??actual,actualWidth=Math.min(100,Math.max(0,actual)/max*100),combinedWidth=Math.min(100,Math.max(0,combined)/max*100),actualLabel=row.actual===null?'N/A':money(actual),combinedLabel=row.total===null?'N/A':money(combined);
       return '<div class="compact-chart-row" '+(source?'data-chart-category="'+escape(row.label)+'"':'')+'><div class="compact-chart-meta"><span class="chart-column-label">'+escape(row.label)+'</span><strong data-money-kind="'+escape(row.kind||source||'cash')+'">'+(compare?actualLabel+' / '+combinedLabel:actualLabel)+'</strong></div><div class="compact-chart-track" aria-label="'+escape(row.label)+': '+(compare?'đã chi '+money(actual)+', tổng gồm dự kiến '+money(combined):money(actual))+'"><span class="compact-chart-total" style="width:'+combinedWidth+'%"></span><span class="compact-chart-paid" style="width:'+actualWidth+'%"></span></div></div>';
     }).join('')+'</div>'
-   +(source?'<div class="source-chart-total"><span>Tổng '+(compare?'đã chi / gồm dự kiến':'đã chi')+'</span><strong data-source-total="'+escape(source)+'" data-money-kind="'+escape(source)+'">'+money(total)+'</strong></div>':'')+'</section>';
+   +(source?'<div class="source-chart-total"><span>Tổng '+(compare?'đã chi / gồm dự kiến':'đã chi')+'</span><strong data-source-total="'+escape(source)+'" data-money-kind="'+escape(source)+'">'+(compare?money(total)+' / '+money(combinedTotal):money(total))+'</strong></div>':'')+'</section>';
  };
  const groups=sourceCategoryDetails(actualData(),{year,month:view==='year'?null:month,creditAllowed:hasCreditAccess()});
  return chart('Dòng tiền và tài sản',values)+groups.map(group=>{
@@ -219,7 +219,7 @@ function dashboardCharts() {
   const categories=[...new Set([...group.categories.map(row=>row.category),...plannedByCategory.keys()])];
   const rows=categories.map(label=>{const actual=actualByCategory.get(label)||0,planned=plannedByCategory.get(label)||0;return {label,actual,total:addMoney(actual,planned),kind:group.source};});
   const plannedTotal=sumMoney(plannedRows.map(row=>row.amount));
-  return chart(group.source==='card'?'Tín dụng':escape(walletName(actualData(),group.source)),rows,{source:group.source,total:addMoney(group.total,plannedTotal),compare:true});
+  return chart(group.source==='card'?'Tín dụng':escape(walletName(actualData(),group.source)),rows,{source:group.source,total:group.total,combinedTotal:addMoney(group.total,plannedTotal),compare:true});
  }).join('');
 }
 function focusEditor(selector) {
