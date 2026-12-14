@@ -490,3 +490,26 @@ html[data-theme] :is(.account-dialog,.expense-entry) :is(input,select,textarea):
 @media(max-width:640px){.brand-logo{flex-basis:35px;width:35px;height:35px;border-radius:10px;}}
 
 html[data-theme=dark] .expense-filter-total{border-color:#506071;color:#d4e0ed}html[data-theme=dark] .expense-filter-total strong{color:#bcd7f3}
+/* Compact horizontal comparison charts: paid amount is nested inside the total bar. */
+#dashboard-charts{grid-template-columns:repeat(auto-fit,minmax(min(100%,320px),1fr));gap:12px;margin-bottom:16px}
+#dashboard-charts>.cashflow-chart{grid-column:1/-1}
+#dashboard-charts .chart-card{padding:14px 16px}
+#dashboard-charts .chart-heading h2{font-size:var(--text-sm);line-height:1.35}
+#dashboard-charts .compact-legend{gap:12px;margin:9px 0 4px}
+#dashboard-charts .compact-legend i{width:8px;height:8px}
+#dashboard-charts .compact-category-chart{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,260px),1fr));gap:10px 18px;margin-top:12px}
+#dashboard-charts .cashflow-chart .compact-category-chart{grid-template-columns:repeat(auto-fit,minmax(min(100%,260px),1fr))}
+#dashboard-charts .compact-chart-row{min-width:0;display:grid;gap:5px}
+#dashboard-charts .compact-chart-meta{display:flex;align-items:baseline;justify-content:space-between;gap:10px;min-width:0}
+#dashboard-charts .compact-chart-meta .chart-column-label{min-height:0;text-align:left;font-size:var(--text-xs);font-weight:600;line-height:1.35}
+#dashboard-charts .compact-chart-meta strong{flex:none;max-width:65%;font-size:var(--text-xs);font-weight:650;text-align:right;overflow-wrap:anywhere;color:var(--text)}
+#dashboard-charts .compact-chart-track{height:9px;position:relative;overflow:hidden;border-radius:99px;background:var(--bg)}
+#dashboard-charts .compact-chart-total,#dashboard-charts .compact-chart-paid{position:absolute;left:0;top:0;bottom:0;border-radius:99px}
+#dashboard-charts .compact-chart-total{background:#e8bd7c}
+#dashboard-charts .compact-chart-paid{background:#6f9fce}
+#dashboard-charts .source-chart-total{margin-top:12px;padding-top:10px;font-size:var(--text-sm)}
+#dashboard-charts .source-chart-total strong{font-size:var(--text-sm)}
+html[data-theme=dark] #dashboard-charts .compact-chart-track{background:#303b46}
+html[data-theme=dark] #dashboard-charts .compact-chart-total{background:#987443}
+html[data-theme=dark] #dashboard-charts .compact-chart-paid{background:#5d8dbb}
+@media(max-width:640px){#dashboard-charts{grid-template-columns:minmax(0,1fr);gap:10px}#dashboard-charts .chart-card{padding:12px}#dashboard-charts .compact-category-chart,#dashboard-charts .cashflow-chart .compact-category-chart{grid-template-columns:minmax(0,1fr);gap:9px}#dashboard-charts .compact-chart-meta strong{max-width:70%;font-size:11px}}
