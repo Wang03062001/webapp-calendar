@@ -211,9 +211,16 @@ function dashboardCharts() {
     }).join('')+'</div>'
    +(source?'<div class="source-chart-total"><span>Tổng '+(compare?'đã chi / gồm dự kiến':'đã chi')+'</span><strong data-source-total="'+escape(source)+'" data-money-kind="'+escape(source)+'">'+(compare?money(total)+' / '+money(combinedTotal):money(total))+'</strong></div>':'')+'</section>';
  };
- const groups=sourceCategoryDetails(actualData(),{year,month:view==='year'?null:month,creditAllowed:hasCreditAccess()});
+ const book=actualData(),creditAllowed=hasCreditAccess();
+ const prefix=view==='year'?String(year)+'-':monthKey(year,month)+'-';
+ // Analysis charts include planned purchases from every payment method,
+ // including credit cards. These rows remain chart-only, not cash outflows.
+ const plannedItems=Object.entries(book.days).filter(([date])=>date.startsWith(prefix)).flatMap(([date,entry])=>
+  entry.items.filter(item=>item.status==='planned'&&!item.cardFeeMonth&&!isCardPayment(item)&&!isInternalMovement(item))
+   .map(item=>({...item,date,source:walletSource(book,item)})));
+ const groups=sourceCategoryDetails(book,{year,month:view==='year'?null:month,creditAllowed});
  return chart('Dòng tiền và tài sản',values)+groups.map(group=>{
-  const plannedRows=d.planned.filter(row=>row.source===group.source),plannedByCategory=new Map();
+  const plannedRows=plannedItems.filter(row=>row.source===group.source),plannedByCategory=new Map();
   for(const row of plannedRows){const name=categoryOf(row);plannedByCategory.set(name,addMoney(plannedByCategory.get(name)||0,row.amount));}
   const actualByCategory=new Map(group.categories.map(row=>[row.category,row.amount]));
   const categories=[...new Set([...group.categories.map(row=>row.category),...plannedByCategory.keys()])];
