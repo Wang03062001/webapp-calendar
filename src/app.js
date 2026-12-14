@@ -200,9 +200,37 @@ function statsContent() {
 }
 function dashboardCharts() {
  const d=periodCash(),values=[['Tiền vào thực tế',d.actualCashIn,'income'],['Chi trực tiếp từ ngân hàng',sumMoney(d.outflows.filter(r=>r.type==='direct'&&r.source==='bank').map(r=>r.amount)),'bank'],['Chi tiền mặt',sumMoney(d.outflows.filter(r=>r.type==='direct'&&r.source==='cash').map(r=>r.amount)),'cash'],...(separateWallets(actualData())?['savings',...(actualData().safety?.funds||[]).map(f=>fundWallet(f.id))].map(key=>['Chi từ '+walletName(actualData(),key),sumMoney(d.outflows.filter(r=>r.type==='direct'&&r.source===key).map(r=>r.amount)),key]):[]),...(d.savingsDeposited&&!separateWallets(actualData())?[['Chuyển vào tiết kiệm',d.savingsDeposited,'savings']]:[]),...(hasCreditAccess()?[['Thanh toán thẻ',d.cardPaid,'payment']]:[]),['Trả nợ khác',d.debtTotal,'payment'],[separateWallets(actualData())?'Tổng tiền cuối kỳ':'Tài sản cuối kỳ',d.closingCash,'']];
- const chart=(title,rows,{source,total,note}={})=>{const max=Math.max(1,...rows.map(([,n])=>Math.abs(n||0)));return `<section class="chart-card ${source?'source-category-chart':'cashflow-chart'}" ${source?`data-source-chart="${escape(source)}"`:''}><div class="chart-heading"><h2 ${source?.startsWith('fund:')?'translate="no"':''}>${title}</h2><span class="tag">__CASH__</span></div>${note?`<p class="source-chart-note">${note}</p>`:''}<div class="category-chart">${rows.map(([label,value,kind])=>`<div ${source?`data-chart-category="${escape(label)}"`:''}><span>${escape(label)}</span><strong data-money-kind="${escape(kind)}">${value===null?'N/A':money(value)}</strong><i aria-hidden="true" data-money-kind="${escape(kind)}" style="--share:${Math.abs(value||0)/max*100}%"><span class="chart-fill"></span></i></div>`).join('')}</div>${source?`<div class="source-chart-total"><span>Tổng</span><strong data-source-total="${escape(source)}" data-money-kind="${escape(source)}">${money(total)}</strong></div>`:''}</section>`;};
+ const chart=(title,rows,{source,total,note,compare=false}={})=>{
+  const normalized=rows.map(row=>Array.isArray(row)?{label:row[0],actual:row[1],total:row[1],kind:row[2]}:row);
+  const max=Math.max(1,...normalized.map(row=>Math.abs(row.total??row.actual??0)));
+  return `<section class="chart-card ${source?'source-category-chart':'cashflow-chart'}" ${source?`data-source-chart="${escape(source)}"`:''}>
+   <div class="chart-heading"><h2 ${source?.startsWith('fund:')?'translate="no"':''}>${title}</h2><span class="tag">__CASH__</span></div>
+   ${note?`<p class="source-chart-note">${note}</p>`:''}
+   ${compare?'<div class="chart-legend"><span><i class="legend-paid"></i>Đã chi tiêu</span><span><i class="legend-total"></i>Đã chi tiêu + dự kiến</span></div>':''}
+   <div class="category-chart ${compare?'category-chart-compare':'category-chart-single'}">
+    ${normalized.map(row=>{
+      const actual=row.actual??0,combined=row.total??actual,actualHeight=Math.max(0,actual)/max*100,totalHeight=Math.max(0,combined)/max*100;
+      return `<div class="chart-column-group" ${source?`data-chart-category="${escape(row.label)}"`:''}>
+       <span class="chart-column-label">${escape(row.label)}</span>
+       <div class="chart-column-bars">
+        <div class="chart-column-item"><strong data-money-kind="${escape(row.kind||source||'cash')}">${actual===null?'N/A':money(actual)}</strong><i class="chart-column-track"><span class="chart-column-fill paid-fill" style="--bar-height:${actualHeight}%"></span></i></div>
+        ${compare?`<div class="chart-column-item"><strong data-money-kind="${escape(row.kind||source||'cash')}">${combined===null?'N/A':money(combined)}</strong><i class="chart-column-track"><span class="chart-column-fill total-fill" style="--bar-height:${totalHeight}%"></span></i></div>`:''}
+       </div>
+      </div>`;
+    }).join('')}
+   </div>
+   ${source?`<div class="source-chart-total"><span>Tổng ${compare?'đã chi + dự kiến':'đã chi'}</span><strong data-source-total="${escape(source)}" data-money-kind="${escape(source)}">${money(total)}</strong></div>`:''}
+  </section>`;
+ };
  const groups=sourceCategoryDetails(actualData(),{year,month:view==='year'?null:month,creditAllowed:hasCreditAccess()});
- return chart('Dòng tiền và tài sản',values)+groups.map(group=>chart(group.source==='card'?'Tín dụng':escape(walletName(actualData(),group.source)),group.categories.map(r=>[r.category,r.amount,group.source]),{source:group.source,total:group.total,note:group.source==='card'?'Theo ngày mua · không trừ tài sản tiền':'Đã thanh toán · gồm trả nợ và thanh toán thẻ theo quyền xem'})).join('');
+ return chart('Dòng tiền và tài sản',values)+groups.map(group=>{
+  const plannedRows=d.planned.filter(row=>row.source===group.source);
+  const plannedByCategory=new Map();
+  for(const row of plannedRows){const name=categoryOf(row);plannedByCategory.set(name,addMoney(plannedByCategory.get(name)||0,row.amount));}
+  const rows=group.categories.map(row=>{const planned=plannedByCategory.get(row.category)||0;return {label:row.category,actual:row.amount,total:addMoney(row.amount,planned),kind:group.source};});
+  const plannedTotal=sumMoney(plannedRows.map(row=>row.amount));
+  return chart(group.source==='card'?'Tín dụng':escape(walletName(actualData(),group.source)),rows,{source:group.source,total:addMoney(group.total,plannedTotal),compare:true,note:'So sánh số đã chi với tổng số đã chi và các khoản dự kiến trong kỳ.'});
+ }).join('');
 }
 function focusEditor(selector) {
   const element = document.querySelector(selector);
