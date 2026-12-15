@@ -9,7 +9,7 @@ export function normalizeCashEntries(raw){
  if(!Array.isArray(raw))throw Error('Danh sách tiền vào không hợp lệ.');
  const result=[];
  for(const r of raw){
-  if(!r||!String(r.id||'').trim()||result.some(x=>x.id===String(r.id))||!cardDate(r.date)||!Object.hasOwn(RECEIPT_TYPES,r.type)||!(CASH_SOURCES.includes(r.source)||/^fund:[A-Za-z0-9_-]+$/.test(String(r.source||'')))||cardMoney(r.amount)<=0||r.type==='repayment'&&!String(r.receivableId||'').trim())throw Error('Khoản tiền vào không hợp lệ.');
+  if(!r||!String(r.id||'').trim()||result.some(x=>x.id===String(r.id))||!cardDate(r.date)||!Object.hasOwn(RECEIPT_TYPES,r.type)||!CASH_SOURCES.includes(r.source)||cardMoney(r.amount)<=0||r.type==='repayment'&&!String(r.receivableId||'').trim())throw Error('Khoản tiền vào không hợp lệ.');
   if(r.type==='savings-withdrawal'&&!['bank','cash'].includes(r.source))throw Error('Rút tiết kiệm chỉ nhận vào ngân hàng hoặc tiền mặt.');
   result.push({id:String(r.id),date:r.date,type:r.type,source:r.source,amount:cardMoney(r.amount),note:String(r.note||'').slice(0,500),...(r.type==='repayment'?{receivableId:String(r.receivableId)}:{})});
  }
