@@ -536,7 +536,7 @@ async function handleInput(event) {
       const user=cloud.user?.id;
       if(!await refreshCreditRole(true)||user!==cloud.user?.id||currentDay().items[+target.closest('[data-item]').dataset.item]!==item)return;
     }
-    if (!item || !isExpenseDraft(selectedKey(),item) || !visibleData().days[selectedKey()]?.items.includes(item) || (!canUseCredit() && isCreditItem(item)) || item.debtPaymentId || item.cardFeeMonth || item.cardPaymentMonth || item.obligationId) return;
+    if (!item || !isExpenseDraft(selectedKey(),item) || !visibleData().days[selectedKey()]?.items.includes(item) || (!canUseCredit() && isCreditItem(item)) || item.loanReceivableId || item.debtPaymentId || item.cardFeeMonth || item.cardPaymentMonth || item.obligationId) return;
     const rawKey=expenseInputKey(selectedKey(),item), rawFields=cloud.expenseInputs[rawKey];
     if(rawFields){delete rawFields[target.dataset.field];if(!Object.keys(rawFields).length)delete cloud.expenseInputs[rawKey];}
     if(item.movement==='save'&&['category','paymentMethod','fundId'].includes(target.dataset.field))return;
@@ -555,6 +555,10 @@ async function handleInput(event) {
       persist(); render(); return;
     }
     item[target.dataset.field] = target.dataset.field === 'amount' ? amount(target.value) : target.value;
+    if(item.category==='Cho vay'&&item.status==='paid'&&item.amount>0&&!item.loanReceivableId){
+      const receivableId=crypto.randomUUID();item.loanReceivableId=receivableId;
+      (data.receivables||=[]).push({id:receivableId,title:(item.title||'Khoản cho vay').slice(0,500),amount:item.amount});
+    }
     if(target.dataset.field==='amount'&&(item.movement==='save'||separateWallets(data))){
       try{normalizeData(fullDocument());}catch(error){target.setCustomValidity(error.message);rememberExpenseInput(target);data=readBook(cloud.data,activeRegion);render();notify(error.message);return;}
     }
