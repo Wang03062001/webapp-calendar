@@ -243,6 +243,7 @@ export function normalizeData(input) {
   if(input.bookSettings!==undefined){result.bookSettings=normalizeBookSettings(input.bookSettings);if((result.currencies?.cash||'JPY')!==COUNTRIES[result.bookSettings.country].currency)throw Error('Quốc gia không khớp tiền tệ của sổ.');}
   if(input.receipts!==undefined)result.receipts=normalizeCashEntries(input.receipts);
   if(input.receivables!==undefined||result.receipts?.some(r=>r.type==='repayment'))result.receivables=normalizeReceivables(input.receivables||[],result.receipts||[]);
+  const linkedLoans=new Set();for(const day of Object.values(result.days))for(const item of day.items)if(item.loanReceivableId){if(item.category!=='Cho vay'||!result.receivables?.some(r=>r.id===item.loanReceivableId)||linkedLoans.has(item.loanReceivableId))throw Error('Liên kết khoản cho vay không hợp lệ.');linkedLoans.add(item.loanReceivableId);}
   if(input.regionVisibility!==undefined)result.regionVisibility=normalizeRegionVisibility(input.regionVisibility);
   if(input.regional!==undefined){
     if(!input.regional||typeof input.regional!=='object'||!input.regional.vietnam||input.regional.vietnam.regional||input.regional.vietnam.regionVisibility!==undefined)throw Error('Sổ Việt Nam không hợp lệ.');
