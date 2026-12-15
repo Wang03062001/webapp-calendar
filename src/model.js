@@ -31,11 +31,11 @@ export const amount = value => {
 export const dayKey = (year, month, day) => `${year}-${String(month + 1).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
 export const monthKey = (year, month) => `${year}-${String(month + 1).padStart(2, '0')}`;
 export const daysInMonth = (year, month) => new Date(year, month + 1, 0).getDate();
-export const CATEGORIES = ['Ăn uống', 'Nhà ở', 'Đi lại', 'Mua sắm', 'Sức khỏe', 'Giải trí', 'Trả nợ', CARD_PAYMENT_CATEGORY, 'Khác'];
+export const CATEGORIES = ['Ăn uống', 'Nhà ở', 'Đi lại', 'Mua sắm', 'Sức khỏe', 'Giải trí', 'Cho vay', 'Trả nợ', CARD_PAYMENT_CATEGORY, 'Khác'];
 // Records created before status was introduced remain paid, preserving old totals.
 export const categoryOf = item => item.category || (item.debtPaymentId ? 'Trả nợ' : 'Khác');
 export const expenseStatus = item => ['planned','cancelled','draft'].includes(item.status)?item.status:'paid';
-export const dayTotal = (day,status='all')=>sumMoney((day?.items||[]).filter(item=>!(item.paymentMethod==='card'&&item.creditTracking)&&!item.cardFeeMonth&&!isCardPayment(item)&&!isTrackingCardPayment(item)&&!isInternalMovement(item)&&!['cancelled','draft'].includes(expenseStatus(item))&&(status==='all'||expenseStatus(item)===status)).map(item=>amount(item.amount)));
+export const dayTotal = (day,status='all')=>sumMoney((day?.items||[]).filter(item=>!(item.paymentMethod==='card'&&item.creditTracking)&&!item.cardFeeMonth&&!isCardPayment(item)&&!isTrackingCardPayment(item)&&!isInternalMovement(item)&&categoryOf(item)!=='Cho vay'&&!['cancelled','draft'].includes(expenseStatus(item))&&(status==='all'||expenseStatus(item)===status)).map(item=>amount(item.amount)));
 export function expenseRows(data, year, month = null, { query = '', category = '', status = '', date = '' } = {}) {
   const prefix = month === null ? `${year}-` : `${monthKey(year, month)}-`;
   const fold = value => String(value).toLowerCase().normalize('NFD').replace(/\p{M}/gu, '').replace(/đ/g, 'd');
@@ -52,8 +52,8 @@ export function monthSummary(data, year, month) {
   const salary = amount(income.salary), bonus = amount(income.bonus);
   const savings = amount(data.savings?.[prefix]);
   const other=receiptTotals(data,prefix);
-  const count = entries.reduce((sum, [, day]) => sum + day.items.filter(item => !(item.paymentMethod==='card'&&item.creditTracking) && !item.cardFeeMonth && !isCardPayment(item) && !isTrackingCardPayment(item) && !isInternalMovement(item) && expenseStatus(item) === 'paid').length, 0);
-  const plannedCount = entries.reduce((sum, [, day]) => sum + day.items.filter(item => !(item.paymentMethod==='card'&&item.creditTracking) && !item.cardFeeMonth && !isCardPayment(item) && !isTrackingCardPayment(item) && !isInternalMovement(item) && expenseStatus(item) === 'planned').length, 0);
+  const count = entries.reduce((sum, [, day]) => sum + day.items.filter(item => !(item.paymentMethod==='card'&&item.creditTracking) && !item.cardFeeMonth && !isCardPayment(item) && !isTrackingCardPayment(item) && !isInternalMovement(item) && categoryOf(item)!=='Cho vay' && expenseStatus(item) === 'paid').length, 0);
+  const plannedCount = entries.reduce((sum, [, day]) => sum + day.items.filter(item => !(item.paymentMethod==='card'&&item.creditTracking) && !item.cardFeeMonth && !isCardPayment(item) && !isTrackingCardPayment(item) && !isInternalMovement(item) && categoryOf(item)!=='Cho vay' && expenseStatus(item) === 'planned').length, 0);
   return { salary, bonus, expense, planned, savings, balance: subtractMoney(addMoney(salary,bonus,other.income),expense), count, plannedCount, ...(data.receipts?{otherIncome:other.income,otherReceipts:other.nonIncome}:{}) };
 }
 export function yearSummary(data, year) {
