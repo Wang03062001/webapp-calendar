@@ -1071,6 +1071,7 @@ tổng gồm dự kiến|total including planned|予定を含む合計|예정 �
 Tổng đã chi / gồm dự kiến|Total spent / incl. planned|支出済み／予定込み合計|지출 완료 / 예정 포함 합계|已支出／含預計總額
 Cho vay|Lending|貸付|대여|借出
 Khoản cho vay|Loan given|貸付金|대여금|借出款項
+Khoản cho vay tiền mặt sẽ tạo khoản phải thu tương ứng khi bấm Lưu (không tính vào chi sinh hoạt).|Cash loans create a matching receivable when saved (excluded from living expenses).|現金の貸付は保存時に対応する売掛・貸付債権を作成します（生活費には含めません）。|현금 대여는 저장 시 해당 미수금을 생성합니다(생활비 제외).|現金借出會在儲存時建立對應的應收款項（不計入生活支出）。
 Mục tiêu tháng|Monthly target|月間目標|월 목표|每月目標
 `;
 export const translations = Object.fromEntries(rows.trim().split('\n').filter(Boolean).map(row=>{const [key,...values]=row.split('|');return [key,values];}));

@@ -44,19 +44,27 @@ export function showExpenseDialog(context, date, id, editor) {
       if (fund) { draft.fundId = fund.id; draft.paymentMethod = fund.source;delete draft.creditTracking;delete draft.creditPeriod; delete draft.movement; delete draft.settlement; delete draft.billingMonth; }
       else delete draft.fundId;
     } else if (field === 'movement') {
-      if (draft.fundId && target.value) { status.textContent = t('Bỏ quỹ trước khi chuyển nguồn nội bộ.'); renderFields(); return; }
-      if (target.value) {
+      if (target.value === 'loan') {
+        delete draft.movement; draft.category = 'Cho vay';
+        delete draft.creditTracking; delete draft.creditPeriod; delete draft.settlement; delete draft.billingMonth;
+        if (draft.paymentMethod === 'card') draft.paymentMethod = 'bank';
+      } else if (draft.fundId && target.value) { status.textContent = t('Bỏ quỹ trước khi chuyển nguồn nội bộ.'); renderFields(); return; }
+      else if (target.value) {
         delete draft.creditTracking;delete draft.creditPeriod;draft.movement = target.value; draft.paymentMethod = movementSources({movement:target.value}).from; draft.status = 'paid'; draft.category = 'Chuyển tiền nội bộ';
         if (!draft.title || ['Rút tiền mặt', 'Nạp tiền vào ngân hàng', 'Chuyển vào tiết kiệm'].includes(draft.title)) draft.title = movementTitle(target.value);
         delete draft.settlement; delete draft.billingMonth;
       } else { delete draft.movement; draft.category = 'Khác'; }
     } else if (field === 'paymentMethod') {
       if(separateWallets(context.getData())&&target.value.startsWith('fund:')){const f=context.getData().safety?.funds.find(f=>fundWallet(f.id)===target.value&&!f.archived);if(!f)return;draft.fundId=f.id;draft.paymentMethod=f.source;delete draft.movement;delete draft.creditTracking;delete draft.creditPeriod;delete draft.settlement;delete draft.billingMonth;renderFields();return;}
-      if (isInternalMovement(draft) || draft.fundId || target.value === 'card' && !context.canUseCredit() || target.value === 'savings' && context.getData().accounts?.savings === undefined) return;
+      if (isInternalMovement(draft) || draft.fundId || target.value === 'card' && (!context.canUseCredit() || draft.category === 'Cho vay') || target.value === 'savings' && context.getData().accounts?.savings === undefined) return;
       draft.paymentMethod = target.value;
       if (target.value === 'card') { draft.creditTracking=true;delete draft.settlement;delete draft.billingMonth;delete draft.creditPeriod; }
       else { delete draft.creditTracking;delete draft.settlement; delete draft.billingMonth; }
     } else if (['title', 'category', 'status', 'settlement', 'billingMonth','creditPeriod'].includes(field)) draft[field] = target.value;
+    if (field === 'category' && target.value === 'Cho vay') {
+      delete draft.creditTracking; delete draft.creditPeriod; delete draft.settlement; delete draft.billingMonth;
+      if (draft.paymentMethod === 'card') draft.paymentMethod = 'bank';
+    }
     if(field==='category'&&!isCardPaymentCategory(target.value))delete draft.creditPeriod;
     if (['fundId', 'movement', 'paymentMethod','category'].includes(field)) renderFields();
   });
