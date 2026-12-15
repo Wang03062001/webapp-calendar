@@ -47,7 +47,7 @@ export function cleanupSafety(data,{action,id='',date,removePlanned=true,auditId
   const o=s.obligations.find(x=>x.id===id);if(!o)throw Error('Lịch phải trả đã thay đổi.');label=linkedItem(next,o)?.title||'';removeLink(o);
  }else if(action==='planned'){
   const [day,itemId]=JSON.parse(id),row=next.days[day]?.items.find(i=>i.id===itemId);
-  if(!row||row.status!=='planned'||row.obligationId||row.debtId||row.debtPaymentId||row.cardFeeMonth||row.cardPaymentMonth||row.paymentMethod==='card'||row.movement||row.legacyTransferId)throw Error('Chỉ xóa khoản dự kiến thông thường chưa chi.');
+  if(!row||row.status!=='planned'||row.obligationId||row.debtId||row.debtPaymentId||row.cardFeeMonth||row.cardPaymentMonth||row.paymentMethod==='card'||row.movement||row.legacyTransferId||row.loanReceivableId)throw Error('Chỉ xóa khoản dự kiến thông thường chưa chi.');
   label=row.title;snapshot.items.push({date:day,item:structuredClone(row)});next.days[day].items=next.days[day].items.filter(i=>i!==row);
  }else{
   const term=s.debtTerms.find(t=>t.debtId===id);if(!term||creditDebt(next,id))throw Error('Không thể xóa điều kiện trả nợ này.');

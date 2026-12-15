@@ -47,8 +47,8 @@ export function normalizeAccounts(raw) {
     for(const row of raw.reconciliations){
       if(!row||!String(row.id||'').trim()||result.reconciliations.some(r=>r.id===String(row.id))||!cardDate(row.date)||(row.kind!=='manual'&&row.date!==monthEnd(row.date.slice(0,7)))||row.date<sourceOpening(result).date)throw Error('Đối chiếu cuối tháng không hợp lệ.');
       const r={id:String(row.id),date:row.date,...walletMarker(row),bank:cardMoney(row.bank),cash:cardMoney(row.cash),expectedBank:signedMoney(row.expectedBank),expectedCash:signedMoney(row.expectedCash),deltaBank:signedMoney(row.deltaBank),deltaCash:signedMoney(row.deltaCash),note:String(row.note||'').slice(0,20000)};
-      if(r.deltaBank!==roundCard(r.bank-r.expectedBank)||r.deltaCash!==roundCard(r.cash-r.expectedCash))throw Error('Chênh lệch đối chiếu không khớp.');
-      if(row.savings!==undefined){r.savings=cardMoney(row.savings);r.expectedSavings=signedMoney(row.expectedSavings);r.deltaSavings=signedMoney(row.deltaSavings);if(r.deltaSavings!==roundCard(r.savings-r.expectedSavings))throw Error('Chênh lệch tiết kiệm không khớp.');}
+      if(r.deltaBank!==subtractMoney(r.bank,r.expectedBank)||r.deltaCash!==subtractMoney(r.cash,r.expectedCash))throw Error('Chênh lệch đối chiếu không khớp.');
+      if(row.savings!==undefined){r.savings=cardMoney(row.savings);r.expectedSavings=signedMoney(row.expectedSavings);r.deltaSavings=signedMoney(row.deltaSavings);if(r.deltaSavings!==subtractMoney(r.savings,r.expectedSavings))throw Error('Chênh lệch tiết kiệm không khớp.');}
       if(row.kind!==undefined){if(row.kind!=='manual'||!cardDate(row.confirmedOn)||row.date>row.confirmedOn||row.date===monthEnd(row.date.slice(0,7)))throw Error('Cập nhật số dư không hợp lệ.');r.kind='manual';r.confirmedOn=row.confirmedOn;}
       result.reconciliations.push(r);
     }
@@ -142,10 +142,10 @@ export function reconcileMonth(data,date,actual,{id,currency='JPY',today,manual=
   const expected=accountBalances(financeView(data,creditAllowed),date,{ignoreReconciliationOn:date});if(!expected)throw Error('Cần thiết lập số dư đầu ngày trước khi đối chiếu.');
   const row={id,date,...(separateWallets(data)?{walletMode:true}:{}),bank:cardMoney(actual.bank),cash:cardMoney(actual.cash),expectedBank:expected.bank,expectedCash:expected.cash};
   if(manual){row.kind='manual';row.confirmedOn=today;}
-  if(actual.savings!==undefined){if(expected.savings===undefined)throw Error('Chưa thiết lập nguồn tiết kiệm.');row.savings=cardMoney(actual.savings);row.expectedSavings=expected.savings;row.deltaSavings=roundCard(row.savings-row.expectedSavings);}
-  row.deltaBank=roundCard(row.bank-row.expectedBank);row.deltaCash=roundCard(row.cash-row.expectedCash);
+  if(actual.savings!==undefined){if(expected.savings===undefined)throw Error('Chưa thiết lập nguồn tiết kiệm.');row.savings=cardMoney(actual.savings);row.expectedSavings=expected.savings;row.deltaSavings=subtractMoney(row.savings,row.expectedSavings);}
+  row.deltaBank=subtractMoney(row.bank,row.expectedBank);row.deltaCash=subtractMoney(row.cash,row.expectedCash);
   const fmt=n=>new Intl.NumberFormat('en-US',{maximumFractionDigits:3}).format(n);
-  row.note=`[Đối chiếu ${date} · ${currency}] Ngân hàng: sổ ${fmt(row.expectedBank)}, thực tế ${fmt(row.bank)}, chênh lệch ${fmt(row.deltaBank)}. Tiền mặt: sổ ${fmt(row.expectedCash)}, thực tế ${fmt(row.cash)}, chênh lệch ${fmt(row.deltaCash)}. Tổng chênh lệch ${fmt(roundCard(row.deltaBank+row.deltaCash))}. Số dư thực tế được dùng từ cuối ngày đối chiếu.`;
+  row.note=`[Đối chiếu ${date} · ${currency}] Ngân hàng: sổ ${fmt(row.expectedBank)}, thực tế ${fmt(row.bank)}, chênh lệch ${fmt(row.deltaBank)}. Tiền mặt: sổ ${fmt(row.expectedCash)}, thực tế ${fmt(row.cash)}, chênh lệch ${fmt(row.deltaCash)}. Tổng chênh lệch ${fmt(addMoney(row.deltaBank,row.deltaCash))}. Số dư thực tế được dùng từ cuối ngày đối chiếu.`;
   const note=[data.days[date]?.note,row.note].filter(Boolean).join('\n');if(note.length>20000)throw Error('Ghi chú ngày đã đầy. Hãy rút ngắn ghi chú trước khi xác nhận.');
   const accounts=normalizeAccounts({...data.accounts,reconciliations:[...(data.accounts.reconciliations||[]),row]});
   data.accounts=accounts;const entry=data.days[date] ||= {note:'',items:[]};entry.note=note;

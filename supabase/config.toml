@@ -6,3 +6,7 @@ verify_jwt = false
 [functions.account-login]
 # Public login endpoint: password verification is delegated to Supabase Auth.
 verify_jwt = false
+
+[functions.account-settings]
+# The function validates the access token against Auth /user itself.
+verify_jwt = false

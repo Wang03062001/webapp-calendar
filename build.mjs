@@ -1,4 +1,5 @@
-import { mkdir, copyFile, cp } from 'node:fs/promises';
+import { rm, mkdir, copyFile, cp } from 'node:fs/promises';
+await rm('dist', { recursive: true, force: true });
 await mkdir('dist', { recursive: true });
 await copyFile('index.html', 'dist/index.html');
 await copyFile('manifest.webmanifest', 'dist/manifest.webmanifest');

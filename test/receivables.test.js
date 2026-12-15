@@ -4,6 +4,7 @@ import {emptyData,normalizeData,monthSummary,dayTotal} from '../src/model.js';
 import {addReceipt,receivableRemaining,normalizeReceivables} from '../src/receipt-model.js';
 import {accountBalances} from '../src/account-model.js';
 import {cashPeriodDetails} from '../src/cash-model.js';
+import {cleanupSafety} from '../src/safety-cleanup.js';
 
 function fixture(){
  const data=emptyData();
@@ -46,4 +47,30 @@ test('receivable normalization prevents deleting a receivable with repayment his
  const data=fixture();
  addReceipt(data,{id:'p1',date:'2026-02-10',type:'repayment',source:'bank',amount:50,note:'',receivableId:'r1'});
  assert.throws(()=>normalizeReceivables([],data.receipts),/Không tìm thấy khoản phải thu/);
+});
+
+test('linked loanReceivableId accepts paid bank/cash matching exact amount and rejects invalid links',()=>{
+ for(const paymentMethod of ['bank','cash']){
+  const ok=fixture();
+  ok.days['2026-02-10']={note:'',items:[{id:'loan-ok',title:'Cho A vay',amount:300,status:'paid',paymentMethod,category:'Cho vay',loanReceivableId:'r1'}]};
+  assert.equal(normalizeData(ok).days['2026-02-10'].items[0].loanReceivableId,'r1');
+ }
+
+ const planned=fixture();
+ planned.days['2026-02-10']={note:'',items:[{id:'loan-planned',title:'Cho A vay',amount:300,status:'planned',paymentMethod:'bank',category:'Cho vay',loanReceivableId:'r1'}]};
+ assert.throws(()=>normalizeData(planned),/đã chi/);
+
+ const card=fixture();
+ card.days['2026-02-10']={note:'',items:[{id:'loan-card',title:'Cho A vay',amount:300,status:'paid',paymentMethod:'card',category:'Cho vay',loanReceivableId:'r1'}]};
+ assert.throws(()=>normalizeData(card),/thẻ tín dụng/);
+
+ const mismatch=fixture();
+ mismatch.days['2026-02-10']={note:'',items:[{id:'loan-mismatch',title:'Cho A vay',amount:299.999,status:'paid',paymentMethod:'cash',category:'Cho vay',loanReceivableId:'r1'}]};
+ assert.throws(()=>normalizeData(mismatch),/không khớp/);
+});
+
+test('cleanupSafety rejects deleting a planned row with loanReceivableId',()=>{
+ const data=fixture();
+ data.days['2026-02-10']={note:'',items:[{id:'loan-planned',title:'Cho A vay',amount:300,status:'planned',paymentMethod:'bank',category:'Cho vay',loanReceivableId:'r1'}]};
+ assert.throws(()=>cleanupSafety(data,{action:'planned',id:JSON.stringify(['2026-02-10','loan-planned']),date:'2026-02-10'}),/Chỉ xóa khoản dự kiến thông thường chưa chi/);
 });

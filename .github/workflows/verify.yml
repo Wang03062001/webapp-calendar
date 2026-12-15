@@ -2,6 +2,7 @@ name: Verify
 on:
   push:
     branches:
+      - main
       - feature/monthly-expense-source-filter
   pull_request:
     branches:

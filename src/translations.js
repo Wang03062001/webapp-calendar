@@ -1064,5 +1064,13 @@ Tháng|Month|月|월|月
 tháng|month|月|월|月
 Ngày|Day|日|일|日
 ngày|day|日|일|日
+Tổng tiền sau lọc|Filtered total|絞り込み後の合計|필터 적용 합계|篩選後總額
+Tất cả nguồn tiền|All funding sources|すべての資金源|모든 자금 출처|所有資金來源
+đã chi|spent|支出済み|지출 완료|已支出
+tổng gồm dự kiến|total including planned|予定を含む合計|예정 포함 합계|含預計總額
+Tổng đã chi / gồm dự kiến|Total spent / incl. planned|支出済み／予定込み合計|지출 완료 / 예정 포함 합계|已支出／含預計總額
+Cho vay|Lending|貸付|대여|借出
+Khoản cho vay|Loan given|貸付金|대여금|借出款項
+Mục tiêu tháng|Monthly target|月間目標|월 목표|每月目標
 `;
 export const translations = Object.fromEntries(rows.trim().split('\n').filter(Boolean).map(row=>{const [key,...values]=row.split('|');return [key,values];}));

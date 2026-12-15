@@ -40,7 +40,9 @@ export function createMotion(root) {
       const animation = play(body, 4, 180);
       if (animation) animations.push(animation);
       // Only reveal real, nonzero chart fills on this explicit opening.
-      const bars = [...details.querySelectorAll('.chart-fill')].filter(bar => parseFloat(bar.parentElement.style.getPropertyValue('--share')) > 0).slice(0, 24);
+      const bars = [...details.querySelectorAll('.chart-fill, .compact-chart-total, .compact-chart-paid')].filter(bar =>
+        bar.classList.contains('chart-fill') ? parseFloat(bar.parentElement.style.getPropertyValue('--share')) > 0 : parseFloat(bar.style.width) > 0
+      ).slice(0, 24);
       bars.forEach((bar, index) => {
         const reveal = play(bar, 0, 320, Math.min(index * 18, 120), 'X', true);
         if (reveal) animations.push(reveal);

@@ -1,6 +1,6 @@
 import {isTrackingCardPayment,CARD_PAYMENT_CATEGORY} from './credit-types.js';
 import {normalizeWallets,separateWallets,activeWalletTransfers} from './wallet-model.js';
-import {sumMoney,addMoney,subtractMoney} from './money.js';
+import {sumMoney,addMoney,subtractMoney,moneyUnits} from './money.js';
 import {normalizeSafety,validateFunds} from './safety-model.js';
 import { normalizeBookSettings,normalizeRegionVisibility,COUNTRIES } from './region-model.js';
 import { normalizeCashEntries, normalizeReceivables, receiptTotals } from './receipt-model.js';
@@ -243,7 +243,7 @@ export function normalizeData(input) {
   if(input.bookSettings!==undefined){result.bookSettings=normalizeBookSettings(input.bookSettings);if((result.currencies?.cash||'JPY')!==COUNTRIES[result.bookSettings.country].currency)throw Error('Quốc gia không khớp tiền tệ của sổ.');}
   if(input.receipts!==undefined)result.receipts=normalizeCashEntries(input.receipts);
   if(input.receivables!==undefined||result.receipts?.some(r=>r.type==='repayment'))result.receivables=normalizeReceivables(input.receivables||[],result.receipts||[]);
-  const linkedLoans=new Set();for(const day of Object.values(result.days))for(const item of day.items)if(item.loanReceivableId){if(item.category!=='Cho vay'||!result.receivables?.some(r=>r.id===item.loanReceivableId)||linkedLoans.has(item.loanReceivableId))throw Error('Liên kết khoản cho vay không hợp lệ.');linkedLoans.add(item.loanReceivableId);}
+  const linkedLoans=new Set();for(const day of Object.values(result.days))for(const item of day.items)if(item.loanReceivableId){const receivable=result.receivables?.find(r=>r.id===item.loanReceivableId);if(item.category!=='Cho vay'||!receivable||linkedLoans.has(item.loanReceivableId))throw Error('Liên kết khoản cho vay không hợp lệ.');if(expenseStatus(item)!=='paid')throw Error('Khoản cho vay liên kết phải ở trạng thái đã chi.');if(item.paymentMethod==='card')throw Error('Khoản cho vay tiền mặt không được thanh toán bằng thẻ tín dụng.');if(moneyUnits(item.amount)!==moneyUnits(receivable.amount))throw Error('Số tiền khoản cho vay không khớp với khoản phải thu liên kết.');linkedLoans.add(item.loanReceivableId);}
   if(input.regionVisibility!==undefined)result.regionVisibility=normalizeRegionVisibility(input.regionVisibility);
   if(input.regional!==undefined){
     if(!input.regional||typeof input.regional!=='object'||!input.regional.vietnam||input.regional.vietnam.regional||input.regional.vietnam.regionVisibility!==undefined)throw Error('Sổ Việt Nam không hợp lệ.');

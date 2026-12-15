@@ -19,7 +19,7 @@ export function currentWallet(book,{asOf=localToday(),creditAllowed=false}={}){
   const paypayVisible=creditAllowed===true&&moduleEnabled(book,'cards')&&!simpleCards(book);
   const observed=trackingBalances(visible,asOf),legacy=paypayVisible?creditOverview(visible,asOf):null;
   const pendingIncome=Object.entries(visible.incomes).filter(([month,row])=>(row.receivedOn||month+'-15').startsWith(asOf.slice(0,7))&&(row.status==='planned'||(row.receivedOn||month+'-15')>asOf)&&(row.salary||row.bonus))
-    .map(([month,row])=>({date:row.receivedOn||month+'-15',amount:roundCard((row.salary||0)+(row.bonus||0)),source:row.account||'bank'})).sort((a,b)=>a.date.localeCompare(b.date));
+    .map(([month,row])=>({date:row.receivedOn||month+'-15',amount:addMoney(row.salary||0,row.bonus||0),source:row.account||'bank'})).sort((a,b)=>a.date.localeCompare(b.date));
   return {asOf,currency:normalizeCurrencies(book.currencies).cash,bank:balance?.bank??null,cash:balance?.cash??null,savings:balance?.savings??null,
     assets:balance?addMoney(balance.bank,balance.cash):null,
     funds:balance?.funds||{},total:balance?.walletTotal??null,

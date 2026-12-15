@@ -1,14 +1,14 @@
 import {financeView} from './credit-access.js';
 import {monthKey,monthSummary,yearSummary,expenseStatus,categoryOf,validYear,CATEGORIES} from './model.js';
 import {cashPeriodDetails} from './cash-model.js';
-import {addMoney,sumMoney} from './money.js';
+import {addMoney,subtractMoney,sumMoney} from './money.js';
 import {CARD_PAYMENT_CATEGORY} from './credit-types.js';
 import {separateWallets,walletSources} from './wallet-model.js';
 import {accountSource,isCardPayment,isInternalMovement} from './account-model.js';
 import {statementNumbers,roundCard,shiftMonth,cardDate} from './card-model.js';
 import {simpleCards,moduleEnabled} from './region-model.js';
 import {RECEIPT_TYPES} from './receipt-model.js';
-const total=rows=>roundCard(rows.reduce((sum,row)=>sum+row.amount,0));
+const total=rows=>sumMoney(rows.map(row=>row.amount));
 
 // Read-only cash-basis breakdown. Use canonical outflows so legacy linked
 // statement rows are not counted again and payments retain their actual source.
@@ -75,14 +75,14 @@ function periodDetails(book,inPeriod,{summary=null,incomeKey=null}={}){
     .map(r=>({id:r.id,date:r.date,title:RECEIPT_TYPES[r.type],amount:r.amount,source:r.source,note:r.note,generatedTitle:true})).sort((a,b)=>a.date.localeCompare(b.date));
   if(!summary){
     const salary=total(salaries),bonus=total(bonuses),other=total(otherIncome),expense=total(paid);
-    summary={salary,bonus,otherIncome:other,expense,balance:roundCard(salary+bonus+other-expense),count:paid.length,planned:total(planned),plannedCount:planned.length};
+    summary={salary,bonus,otherIncome:other,expense,balance:subtractMoney(addMoney(salary,bonus,other),expense),count:paid.length,planned:total(planned),plannedCount:planned.length};
   }
-  const income=roundCard(summary.salary+summary.bonus+(summary.otherIncome||0));
-  const directTotal=total(direct),settlementTotal=total(settlements),outflow=roundCard(directTotal+settlementTotal);
-  const activityTotal=roundCard(summary.expense+settlementTotal),plannedSettlementTotal=total(upcomingStatements);
+  const income=addMoney(summary.salary,summary.bonus,summary.otherIncome||0);
+  const directTotal=total(direct),settlementTotal=total(settlements),outflow=addMoney(directTotal,settlementTotal);
+  const activityTotal=addMoney(summary.expense,settlementTotal),plannedSettlementTotal=total(upcomingStatements);
   return {summary,income,salaries,bonuses,otherIncome,paid,planned,direct,purchases,settlements,
     bySource:Object.fromEntries(['bank','cash','savings'].map(source=>[source,total([...direct,...settlements].filter(row=>row.source===source))])),
     directTotal,purchaseTotal:total(purchases),settlementTotal,outflow,upcomingStatements,unknownStatements,plannedSettlementTotal,
-    activityTotal,activityDifference:roundCard(income-activityTotal),cashDifference:roundCard(income-outflow),plannedTotal:roundCard(summary.planned+plannedSettlementTotal),
+    activityTotal,activityDifference:subtractMoney(income,activityTotal),cashDifference:subtractMoney(income,outflow),plannedTotal:addMoney(summary.planned,plannedSettlementTotal),
     funds:book.safety?.funds?.map(f=>({id:f.id,name:f.name}))||[]};
 }

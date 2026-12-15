@@ -1,5 +1,5 @@
 import {isTrackingCardPayment} from './credit-types.js';
-import {sumMoney,addMoney,subtractMoney} from './money.js';
+import {sumMoney,addMoney,subtractMoney,moneyUnits,unitsMoney} from './money.js';
 import {cardPayments,statementProgress} from './card-ledger.js';
 import {cardMoney,cardDate,validMonth,roundCard,statementNumbers} from './card-model.js';
 import {accountBalances,accountSource,isInternalMovement,movementSources} from './account-model.js';
@@ -76,7 +76,7 @@ export function validateFunds(data){
  }
  for(const f of funds)if(f.archived&&fundBalance(data,f.id,'9999-12-31')!==0)fail('Chỉ đóng quỹ khi đã giải phóng hết tiền.');
 }
-export function emergencySummary(data,date){const saved=sumMoney((data.safety?.funds||[]).filter(f=>f.kind==='emergency').map(f=>fundBalance(data,f.id,date)));const essential=data.safety?.essentialMonthly||0,months=data.safety?.reserveMonths||3;return {saved,essential,target:roundCard(essential*months),monthsCovered:essential>0?saved/essential:null,targetMonths:months};}
+export function emergencySummary(data,date){const saved=sumMoney((data.safety?.funds||[]).filter(f=>f.kind==='emergency').map(f=>fundBalance(data,f.id,date)));const essential=data.safety?.essentialMonthly||0,months=data.safety?.reserveMonths||3;return {saved,essential,target:Number.isInteger(months)?unitsMoney(moneyUnits(essential)*BigInt(months)):roundCard(essential*months),monthsCovered:essential>0?saved/essential:null,targetMonths:months};}
 export function budgetRows(data,month){return (data.safety?.budgets||[]).filter(b=>b.month===month).map(b=>{
  let spent=0,planned=0;
  for(const [date,day]of Object.entries(data.days))if(date.startsWith(month+'-'))for(const item of day.items)if((item.category||(item.debtPaymentId?'Trả nợ':'Khác'))===b.category&&!(item.paymentMethod==='card'&&item.creditTracking)&&!item.cardFeeMonth&&!item.cardPaymentMonth&&!isTrackingCardPayment(item)&&!isInternalMovement(item)&&!['cancelled','draft'].includes(item.status)){if(item.status==='planned')planned=addMoney(planned,item.amount);else spent=addMoney(spent,item.amount);}
@@ -154,14 +154,14 @@ export function simulatePayoff(candidates,budget,strategy='avalanche'){
  let interest=0,totalPaid=0;const schedule=[];
  for(let month=1;month<=600;month++){
   const previous=debts.map(d=>d.balance);
-  let accrued=0;for(const d of debts){const charge=roundCard(d.balance*d.apr/1200);d.balance=roundCard(d.balance+charge);accrued+=charge;}
-  interest=roundCard(interest+accrued);const required=roundCard(debts.reduce((s,d)=>s+Math.min(d.minimum,d.balance),0));
+  let accrued=0;for(const d of debts){const charge=roundCard(d.balance*d.apr/1200);d.balance=addMoney(d.balance,charge);accrued=addMoney(accrued,charge);}
+  interest=addMoney(interest,accrued);const required=sumMoney(debts.map(d=>Math.min(d.minimum,d.balance)));
   if(required>budget)return {status:'minimum',required,months:month-1,interest,totalPaid,schedule};
   let left=budget,paid=0;
-  for(const d of debts){const amount=Math.min(d.minimum,d.balance);d.balance=roundCard(d.balance-amount);left=roundCard(left-amount);paid+=amount;}
+  for(const d of debts){const amount=Math.min(d.minimum,d.balance);d.balance=subtractMoney(d.balance,amount);left=subtractMoney(left,amount);paid=addMoney(paid,amount);}
   const order=[...debts].sort((a,b)=>strategy==='avalanche'?b.apr-a.apr||a.balance-b.balance:a.balance-b.balance||b.apr-a.apr);
-  for(const d of order){const amount=Math.min(left,d.balance);d.balance=roundCard(d.balance-amount);left=roundCard(left-amount);paid+=amount;}
-  totalPaid=roundCard(totalPaid+paid);const balance=roundCard(debts.reduce((s,d)=>s+d.balance,0));schedule.push({month,paid:roundCard(paid),interest:roundCard(accrued),balance});
+  for(const d of order){const amount=Math.min(left,d.balance);d.balance=subtractMoney(d.balance,amount);left=subtractMoney(left,amount);paid=addMoney(paid,amount);}
+  totalPaid=addMoney(totalPaid,paid);const balance=sumMoney(debts.map(d=>d.balance));schedule.push({month,paid,interest:accrued,balance});
   if(balance>0&&debts.every((d,i)=>d.balance>=previous[i]))return {status:'nonamortizing',months:month,interest,totalPaid,schedule};
   if(balance===0)return {status:'complete',months:month,interest,totalPaid,schedule};
  }
