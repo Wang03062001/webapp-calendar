@@ -10,7 +10,7 @@ export class SyncController {
   constructor(client, storage, { onData, onStatus, onConfirmed = () => {} }) {
     this.client = client; this.storage = storage; this.onData = onData; this.onStatus = onStatus; this.onConfirmed = onConfirmed; this.confirmedData = null; this.confirmedAt=null; this.confirmedExpenses = null; this.expenseInputs = {};
     this.user = null; this.revision = 0; this.dirty = false; this.counter = 0; this.epoch = 0; this.queued = null;
-    this.status = 'guest'; this.message = ''; this.data = emptyData(); this.conflicted = false; this.verifyQueued = false;
+    this.status = 'guest'; this.message = ''; this.data = emptyData(); this.conflicted = false; this.verifyQueued = false; this.unacknowledged = null;
   }
   get cacheKey() { return `lich-cloud:${new URL(this.client.url).hostname}:${this.user.id}`; }
   statusChanged(status, message = '') {
@@ -23,9 +23,11 @@ export class SyncController {
     this.onStatus();
   }
   cache() {
-    const row={data:this.data,revision:this.revision,dirty:this.dirty,counter:this.counter,queued:this.queued,confirmedData:this.dirty?this.confirmedData:null,confirmedAt:this.confirmedAt,confirmedExpenses:this.confirmedExpenses,expenseInputs:this.expenseInputs,conflict:this.conflicted,verifyQueued:this.verifyQueued};
+    const row={data:this.data,revision:this.revision,dirty:this.dirty,counter:this.counter,queued:this.queued,confirmedData:this.dirty?this.confirmedData:null,confirmedAt:this.confirmedAt,confirmedExpenses:this.confirmedExpenses,expenseInputs:this.expenseInputs,conflict:this.conflicted,verifyQueued:this.verifyQueued,
+      // Normally the queue itself; stored apart only once a newer save replaced it.
+      unacknowledged:this.unacknowledged?.counter!==this.queued?.counter?this.unacknowledged:null};
     try{this.storage.setItem(this.cacheKey,JSON.stringify(row));}
-    catch(error){if(!row.confirmedData)throw error;this.storage.setItem(this.cacheKey,JSON.stringify({...row,confirmedData:null}));}
+    catch(error){if(!row.confirmedData&&!row.unacknowledged)throw error;this.storage.setItem(this.cacheKey,JSON.stringify({...row,confirmedData:null,unacknowledged:null}));}
   }
   async open() {
     this.statusChanged('loading'); let cacheLoaded = false;
@@ -47,6 +49,7 @@ export class SyncController {
       // Restored queues, including legacy autosave caches, need a read before
       // replay: the preceding write may have succeeded without its response.
       this.verifyQueued = Boolean(this.queued);
+      this.unacknowledged = draft?.unacknowledged ? { data: normalizeData(draft.unacknowledged.data), counter: draft.unacknowledged.counter } : null;
       cacheLoaded = true; this.onData(this.data);
       if (this.conflicted) { this.statusChanged('conflict', CONFLICT_MESSAGE); return; }
       // Migrate old dirty caches from a server read without changing their draft
@@ -60,7 +63,7 @@ export class SyncController {
       }
       await this.refresh();
     } catch (error) {
-      if (!cacheLoaded) { this.user = null; this.confirmedData = null; this.confirmedAt=null; this.confirmedExpenses = null; this.expenseInputs = {}; this.data = emptyData(); this.dirty = false; this.queued = null; this.revision = 0; this.onData(this.data); }
+      if (!cacheLoaded) { this.user = null; this.confirmedData = null; this.confirmedAt=null; this.confirmedExpenses = null; this.expenseInputs = {}; this.data = emptyData(); this.dirty = false; this.queued = null; this.unacknowledged = null; this.revision = 0; this.onData(this.data); }
       this.statusChanged('error', error.message);
     }
   }
@@ -82,6 +85,13 @@ export class SyncController {
     const current = () => sameScope() && hadDraft === this.dirty && baseRevision === this.revision;
     let accepted = false;
     try {
+      // Idle polling compares revisions first; the document itself is downloaded
+      // only when it changed or when the last contact did not end cleanly.
+      if (!hadDraft && this.status === 'ready' && this.confirmedData && this.client.revision) {
+        const latest = await this.client.revision(this.user.id);
+        if (!current()) return;
+        if (latest === baseRevision) { accepted = true; this.confirmedAt = new Date().toISOString(); this.cache(); this.statusChanged('ready'); return; }
+      }
       const row = await this.client.load(this.user.id);
       if (!current()) return;
       accepted = true;
@@ -150,7 +160,7 @@ export class SyncController {
         const row=await this.client.save(snapshot,revision);
         if(epoch!==this.epoch)throw Error('Phiên đăng nhập đã thay đổi.');
         this.revision=row.revision;this.data=snapshot;this.confirmedData=structuredClone(snapshot);this.confirmedAt=new Date().toISOString();this.confirmedExpenses=confirmedExpenses(snapshot);
-        this.expenseInputs={};this.queued=null;this.dirty=false;this.verifyQueued=false;this.counter++;this.resetting=false;
+        this.expenseInputs={};this.queued=null;this.dirty=false;this.verifyQueued=false;this.unacknowledged=null;this.counter++;this.resetting=false;
         // Only remove this account's old cache, and only after the server ACK.
         try{this.cache();}catch{this.storage.removeItem(this.cacheKey);}
         this.onData(this.data);this.statusChanged('ready');
@@ -174,13 +184,22 @@ export class SyncController {
           if (revision !== this.revision) {
             // Only acknowledge an exact full-document match at the immediately
             // next revision. Never rebase a differing draft onto remote data.
-            if (remote && revision === this.revision + 1 && canonical(normalizeData(remote.data)) === canonical(normalizeData(submission.data))) row = {revision};
-            else throw Object.assign(new Error(CONFLICT_MESSAGE), {code:'40001'});
+            const saved = remote && revision === this.revision + 1 ? canonical(normalizeData(remote.data)) : null;
+            const accepted = snapshot => snapshot && saved === canonical(normalizeData(snapshot.data));
+            if (accepted(submission)) row = {revision};
+            else if (accepted(this.unacknowledged)) {
+              // The earlier save did arrive and only its response was lost.
+              // Confirm it, then submit the newer explicit save on top.
+              const earlier = this.unacknowledged;
+              this.revision = revision; this.confirmedData = structuredClone(earlier.data); this.confirmedAt = new Date().toISOString(); this.confirmedExpenses = confirmedExpenses(earlier.data); this.unacknowledged = null;
+              try { this.cache(); } catch { /* The cached earlier save still leads back here. */ }
+              this.onConfirmed();
+            } else throw Object.assign(new Error(CONFLICT_MESSAGE), {code:'40001'});
           }
         }
-        row ||= await this.client.save(submission.data, this.revision);
+        if (!row) { this.unacknowledged = submission; row = await this.client.save(submission.data, this.revision); }
         if (epoch !== this.epoch) return;
-        this.verifyQueued = false;
+        this.verifyQueued = false; this.unacknowledged = null;
         this.revision = row.revision;
         if (this.queued?.counter <= submission.counter) this.queued = null;
         this.dirty = submission.counter !== this.counter;
@@ -207,12 +226,12 @@ export class SyncController {
       const row = await this.client.load(actor);
       if (epoch !== this.epoch || actor !== this.user?.id) return;
       this.data = row ? normalizeData(row.data) : emptyData(); this.revision = row?.revision || 0;
-      this.dirty = false; this.queued = null; this.conflicted = false; this.verifyQueued = false; this.counter++; this.expenseInputs = {}; this.confirmedData = structuredClone(this.data);this.confirmedAt=new Date().toISOString(); this.confirmedExpenses = confirmedExpenses(this.data); this.cache(); this.onData(this.data); this.statusChanged('ready');
+      this.dirty = false; this.queued = null; this.conflicted = false; this.verifyQueued = false; this.unacknowledged = null; this.counter++; this.expenseInputs = {}; this.confirmedData = structuredClone(this.data);this.confirmedAt=new Date().toISOString(); this.confirmedExpenses = confirmedExpenses(this.data); this.cache(); this.onData(this.data); this.statusChanged('ready');
     } catch (error) { if (epoch === this.epoch && actor === this.user?.id) this.statusChanged(this.conflicted?'conflict':'error', error.message); throw error; }
   }
   async logout() {
     if (this.inFlight) await this.inFlight;
-    this.epoch++; this.confirmedData = null; this.confirmedAt=null; this.confirmedExpenses = null; this.expenseInputs = {}; this.user = null; this.dirty = false; this.revision = 0; this.queued = null; this.conflicted = false; this.verifyQueued = false;
+    this.epoch++; this.confirmedData = null; this.confirmedAt=null; this.confirmedExpenses = null; this.expenseInputs = {}; this.user = null; this.dirty = false; this.revision = 0; this.queued = null; this.conflicted = false; this.verifyQueued = false; this.unacknowledged = null;
     this.data = emptyData(); this.onData(this.data); this.statusChanged('guest');
     await this.client.signOut();
   }

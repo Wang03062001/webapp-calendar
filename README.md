@@ -409,3 +409,9 @@ Trong **Chi tiêu trong ngày → Loại giao dịch**, chọn **Chuyển vào t
 Khoản này không tính vào tiền thực chi, chi phí, ngân sách hoặc chi tiêu theo danh mục; biểu đồ dòng tiền và Excel ghi riêng chuyển vào tiết kiệm. Tiền mặt và tổng ngân hàng + tiền mặt + tiết kiệm không đổi ngoài hai vế chuyển. Cần thiết lập số dư nguồn tiết kiệm trước; ứng dụng kiểm tra số dư ngân hàng, tiền dành quỹ và các giao dịch sau đó. Không tự tạo số dư ban đầu hoặc giải phóng quỹ. Dự kiến/hủy chưa tác động số dư.
 
 **Tiết kiệm riêng** dùng cùng tiền tệ thu chi. Chuyển này không tự cộng lịch sử tiết kiệm tháng hay tiến độ mục tiêu vì chúng có thể dùng tiền tệ khác; không có quy đổi tự động. Giữ nguyên lịch sử nguồn và các chuyển tiền đã ghi bằng chức năng Phân bổ / chuyển nguồn tiền; không ghi cùng một lần chuyển ở cả hai nơi. Không cần thay đổi SQL.
+
+### Sửa hoặc hủy khoản cho vay
+
+Khoản **Cho vay** đã lưu gồm hai vế liên kết: khoản chi và **Khoản phải thu**. Sửa ở bảng **Khoản phải thu**: **Sửa** đổi nội dung và số tiền của cả hai vế; **Hủy khoản cho vay** xóa cả hai và trả tiền về nguồn đã chi. Muốn đổi ngày hoặc nguồn tiền, hãy hủy rồi ghi lại. Không giảm số tiền dưới phần đã thu hồi và không hủy khoản đã có lịch sử thu hồi; hãy xóa lần thu hồi trong **Tiền vào khác** trước. Khoản phải thu cũ không có khoản chi liên kết vẫn sửa/xóa như trước, không đổi số dư.
+
+Kiểm tra: `npm test`, `npm run build` và `PLAYWRIGHT_MODULE=/path/to/playwright-core/index.mjs CALENDAR_URL=http://127.0.0.1:5173 node scripts/check-loan-correction-browser.mjs` (API và tài khoản mô phỏng).

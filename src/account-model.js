@@ -1,8 +1,8 @@
 import {previousDate} from './finance-date.js';
 import {isTrackingCardPayment} from './credit-types.js';
 import {cardPayments} from './card-ledger.js';
-import {sumMoney,addMoney,subtractMoney} from './money.js';
-import {validateFunds,reservedBySource,fundBalance} from './safety-model.js';
+import {sumMoney,addMoney,subtractMoney,moneyUnits,unitsMoney,runningUnits} from './money.js';
+import {validateFunds,reservedBySource,fundBalance,fundTimeline} from './safety-model.js';
 import {separateWallets,activeWalletTransfers,walletUnderlying} from './wallet-model.js';
 import { financeView } from './credit-access.js';
 import { cardMoney, cardDate, roundCard, statementNumbers, validMonth } from './card-model.js';
@@ -60,56 +60,58 @@ export function moneyOut(data,prefix){
  const direct=Object.entries(data.days).filter(([date])=>date.startsWith(prefix)).flatMap(([,entry])=>entry.items).filter(i=>!['planned','cancelled','draft'].includes(i.status)&&accountSource(i)!=='card'&&!isCardPayment(i)&&!isInternalMovement(i));
  return sumMoney([...direct.map(i=>i.amount),...cardPayments(data).filter(p=>p.date.startsWith(prefix)).map(p=>p.amount)]);
 }
+// Every dated change of a money source or of the legacy card debt, listed once.
+// Both the single-date balance and the many-date timeline are built from it.
+function sourceChanges(data,a,through='9999-12-31'){
+  const rows=[],change=(source,date,amount,sign=1)=>rows.push({source,date,units:moneyUnits(amount)*BigInt(sign)});
+  const requireSavings=()=>{if(a.savings===undefined)throw Error('Chưa thiết lập nguồn tiết kiệm.');};
+  const cardDebt=(date,amount,sign)=>{if(date>=a.openedOn)change('creditDebt',date,amount,sign);};
+  const move=(from,to,date,amount)=>{if(from==='savings'||to==='savings')requireSavings();change(from,date,amount,-1);change(to,date,amount);};
+  for(const [month,income] of Object.entries(data.incomes))if(income.status!=='planned'){
+    const date=income.receivedOn||`${month}-15`,source=income.account==='cash'?'cash':income.account==='savings'?'savings':'bank';
+    change(source,date,income.salary||0);change(source,date,income.bonus||0);
+  }
+  for(const [date,entry] of Object.entries(data.days))if(date<=through)for(const item of entry.items) {
+    if(['planned','cancelled','draft'].includes(item.status)||isCardPayment(item))continue;
+    if(isInternalMovement(item)){const {from,to}=movementSources(item);move(from,to,date,item.amount);continue;}
+    const source=accountSource(item);
+    if(source!=='card')change(source,date,item.amount,-1);else if(!item.creditTracking)cardDebt(date,item.amount);
+  }
+  for(const payment of cardPayments(data)){change(payment.source,payment.date,payment.amount,-1);cardDebt(payment.date,payment.amount,-1);}
+  for(const r of data.cards?.adjustments||[])if(!r.voided){if(r.type==='bank-refund')change(r.source,r.date,r.amount);else cardDebt(r.date,r.amount,-1);}
+  for(const item of a.transfers)move(item.from,item.to,item.date,item.amount);
+  if(separateWallets(data))for(const t of activeWalletTransfers(data)){const from=walletUnderlying(data,t.from),to=walletUnderlying(data,t.to);if(from!==to)move(from,to,t.date,t.amount);}
+  for(const r of data.receipts||[]){
+    if(r.type==='savings-withdrawal'){
+      requireSavings();if(!['bank','cash'].includes(r.source))throw Error('Rút tiết kiệm chỉ nhận vào ngân hàng hoặc tiền mặt.');
+      change('savings',r.date,r.amount,-1);
+    }
+    change(r.source,r.date,r.amount);
+  }
+  return rows;
+}
+// The observed balance a source starts from at a date, and which later changes
+// count on top of it: an opening "start" includes its own day, "end" and month
+// closings do not.
+function sourceBaselines(data,a,opening,through,{ignoreReconciliationOn,reservedAt}={}) {
+  const net=(value,source,date,timing,marked)=>moneyUnits(value)+(marked&&separateWallets(data)?reservedAt(timing==='start'?previousDate(date):date)[source]:0n);
+  const latest=rows=>rows.filter(r=>r.date<=through&&r.date!==ignoreReconciliationOn).reduce((last,r)=>!last||r.date>=last.date?r:last,null);
+  const from=(source,start,timing,marked,closing)=>({units:closing?net(closing[source],source,closing.date,'end',closing.walletMode):net(opening[source],source,start,timing,marked),start,startIncluded:timing!=='end',closed:closing?.date||''});
+  const rows=a.reconciliations||[],closing=latest(rows),result={};
+  for(const source of ['bank','cash'])result[source]=from(source,opening.date,opening.timing,opening.walletMode,closing);
+  if(a.savings!==undefined&&through>=opening.savingsDate)result.savings=from('savings',opening.savingsDate,opening.savingsTiming,opening.savingsWalletMode,latest(rows.filter(r=>r.savings!==undefined)));
+  return result;
+}
+const countsAfter=(base,date)=>(base.startIncluded?date>=base.start:date>base.start)&&date>base.closed;
 export function accountBalances(data, through, {ignoreReconciliationOn,raw=false} = {}) {
   if(!data.accounts)return null;
   if(!cardDate(through))throw new Error('Ngày không hợp lệ.');
   const a=normalizeAccounts(data.accounts), opening=sourceOpening(a);if(through<opening.date)return null;
-  const baseline=(value,source,date,timing,net)=>net&&separateWallets(data)?addMoney(value,reservedBySource(data,timing==='start'?previousDate(date):date)[source]):value;
-  const balances={bank:baseline(opening.bank,'bank',opening.date,opening.timing,opening.walletMode),cash:baseline(opening.cash,'cash',opening.date,opening.timing,opening.walletMode),creditDebt:through<a.openedOn?null:a.creditDebt,available:null};
-  const closing=(a.reconciliations||[]).filter(r=>r.date<=through&&r.date!==ignoreReconciliationOn).reduce((last,r)=>!last||r.date>=last.date?r:last,null);
-  if(closing){balances.bank=baseline(closing.bank,'bank',closing.date,'end',closing.walletMode);balances.cash=baseline(closing.cash,'cash',closing.date,'end',closing.walletMode);}
-  const savingClosing=(a.reconciliations||[]).filter(r=>r.savings!==undefined&&r.date<=through&&r.date!==ignoreReconciliationOn).reduce((last,r)=>!last||r.date>=last.date?r:last,null);
-  const savingsStart=opening.savingsDate;
-  if(a.savings!==undefined)balances.savings=through<savingsStart?0:(savingClosing?baseline(savingClosing.savings,'savings',savingClosing.date,'end',savingClosing.walletMode):baseline(opening.savings,'savings',savingsStart,opening.savingsTiming,opening.savingsWalletMode));
-  const includesCredit=date=>date>=a.openedOn&&date<=through;
-  const includesMoney=date=>date<=through&&(opening.timing==='end'?date>opening.date:date>=opening.date)&&(!closing||date>closing.date);
-  const includesSource=(source,date)=>source==='savings'?(opening.savingsTiming==='end'?date>savingsStart:date>=savingsStart)&&date<=through&&(!savingClosing||date>savingClosing.date):includesMoney(date);
-  for(const [month,income] of Object.entries(data.incomes))if(income.status!=='planned'&&includesSource(income.account||'bank',income.receivedOn||`${month}-15`)){const source=income.account==='cash'?'cash':income.account==='savings'?'savings':'bank';if(source==='savings'&&a.savings===undefined)throw Error('Chưa thiết lập nguồn tiết kiệm.');balances[source]=addMoney(balances[source],income.salary||0,income.bonus||0);}
-  for(const [date,entry] of Object.entries(data.days))if(date<=through)for(const item of entry.items) {
-    if(['planned','cancelled','draft'].includes(item.status)||isCardPayment(item))continue;
-    if(isInternalMovement(item)){
-      const {from,to}=movementSources(item);
-      if(to==='savings'&&a.savings===undefined)throw Error('Chưa thiết lập nguồn tiết kiệm.');
-      if(includesSource(from,date))balances[from]=subtractMoney(balances[from],item.amount);
-      if(includesSource(to,date))balances[to]=addMoney(balances[to],item.amount);
-      continue;
-    }
-    const source=accountSource(item);if(source==='card'){if(!item.creditTracking&&includesCredit(date))balances.creditDebt=addMoney(balances.creditDebt,item.amount);}else if(includesSource(source,date)){if(source==='savings'&&a.savings===undefined)throw Error('Chưa thiết lập nguồn tiết kiệm.');balances[source]=subtractMoney(balances[source],item.amount);}
-  }
-  for(const payment of cardPayments(data))if(payment.date<=through){
-    if(includesSource(payment.source,payment.date))balances[payment.source]=subtractMoney(balances[payment.source],payment.amount);
-    if(includesCredit(payment.date))balances.creditDebt=subtractMoney(balances.creditDebt,payment.amount);
-  }
-  for(const r of data.cards?.adjustments||[])if(!r.voided&&r.date<=through){
-    if(r.type==='bank-refund'){if(includesSource(r.source,r.date))balances[r.source]=addMoney(balances[r.source],r.amount);}
-    else if(includesCredit(r.date))balances.creditDebt=subtractMoney(balances.creditDebt,r.amount);
-  }
-  for(const item of a.transfers){if((item.from==='savings'||item.to==='savings')&&a.savings===undefined)throw Error('Chưa thiết lập nguồn tiết kiệm.');if(includesSource(item.from,item.date))balances[item.from]=subtractMoney(balances[item.from],item.amount);if(includesSource(item.to,item.date))balances[item.to]=addMoney(balances[item.to],item.amount);}
-  if(separateWallets(data))for(const t of activeWalletTransfers(data)){
-    const from=walletUnderlying(data,t.from),to=walletUnderlying(data,t.to);if(from===to)continue;
-    if((from==='savings'||to==='savings')&&a.savings===undefined)throw Error('Chưa thiết lập nguồn tiết kiệm.');
-    if(includesSource(from,t.date))balances[from]=subtractMoney(balances[from],t.amount);
-    if(includesSource(to,t.date))balances[to]=addMoney(balances[to],t.amount);
-  }
-  for(const r of data.receipts||[]){
-    if(r.type==='savings-withdrawal'){
-      if(a.savings===undefined)throw Error('Chưa thiết lập nguồn tiết kiệm.');
-      if(!['bank','cash'].includes(r.source))throw Error('Rút tiết kiệm chỉ nhận vào ngân hàng hoặc tiền mặt.');
-      if(includesSource('savings',r.date))balances.savings=subtractMoney(balances.savings,r.amount);
-    }
-    if(includesSource(r.source,r.date)){if(r.source==='savings'&&a.savings===undefined)throw Error('Chưa thiết lập nguồn tiết kiệm.');balances[r.source]=addMoney(balances[r.source],r.amount);}
-  }
-  for(const key of ['bank','cash','creditDebt',...(a.savings!==undefined?['savings']:[])])if(balances[key]!==null)balances[key]=roundCard(balances[key]);
+  const reservedAt=date=>Object.fromEntries(Object.entries(reservedBySource(data,date)).map(([source,value])=>[source,moneyUnits(value)]));
+  const bases=sourceBaselines(data,a,opening,through,{ignoreReconciliationOn,reservedAt}),units={bank:bases.bank.units,cash:bases.cash.units,savings:bases.savings?.units??0n,creditDebt:moneyUnits(a.creditDebt)};
+  for(const row of sourceChanges(data,a,through))if(row.date<=through&&(row.source==='creditDebt'||bases[row.source]&&countsAfter(bases[row.source],row.date)))units[row.source]+=row.units;
+  const balances={bank:unitsMoney(units.bank),cash:unitsMoney(units.cash),creditDebt:through<a.openedOn?null:unitsMoney(units.creditDebt),available:null};
+  if(a.savings!==undefined)balances.savings=unitsMoney(units.savings);
   if(a.creditLimit!==null && balances.creditDebt!==null && balances.creditDebt>=0)balances.available=subtractMoney(a.creditLimit,balances.creditDebt);
   if(separateWallets(data)&&!raw){
     const reserved=reservedBySource(data,through);balances.funds=Object.fromEntries((data.safety?.funds||[]).map(f=>[f.id,fundBalance(data,f.id,through)]));
@@ -117,6 +119,24 @@ export function accountBalances(data, through, {ignoreReconciliationOn,raw=false
     balances.walletTotal=sumMoney([balances.bank,balances.cash,balances.savings||0,...Object.values(balances.funds)]);
   }
   return balances;
+}
+// Source balances for many dates from one pass over the book, in integer units.
+// raw matches accountBalances(…,{raw:true}); net leaves out separate fund wallets.
+export function balanceTimeline(data,fundsAt=fundTimeline(data)) {
+  if(!data.accounts)return ()=>null;
+  const a=normalizeAccounts(data.accounts),opening=sourceOpening(a),changes=sourceChanges(data,a),reservedAt=date=>fundsAt(date).reserved;
+  const totals=Object.fromEntries(['bank','cash','savings'].map(source=>[source,runningUnits(changes.filter(row=>row.source===source))]));
+  return date=>{
+    if(date<opening.date)return null;
+    const bases=sourceBaselines(data,a,opening,date,{reservedAt}),{funds,reserved}=fundsAt(date),raw={},net={};
+    for(const source of a.savings===undefined?['bank','cash']:['bank','cash','savings']){
+      const base=bases[source],total=totals[source];
+      if(!base)raw[source]=0n;
+      else{const skipped=base.closed>=base.start?total.through(base.closed):base.startIncluded?total.before(base.start):total.through(base.start);raw[source]=base.units+total.through(date)-skipped;}
+      net[source]=separateWallets(data)?raw[source]-reserved[source]:raw[source];
+    }
+    return {raw,net,reserved,funds};
+  };
 }
 
 export function transferRows(data,prefix='') {
@@ -168,10 +188,11 @@ export function validateSavingsLedger(data){
  const start=sourceOpening(a).savingsDate;
  if(dates.some(d=>d<(separateWallets(data)?[start,a.savingsOpenedOn||a.openedOn].sort()[0]:start)))throw Error('Giao dịch tiết kiệm có trước ngày bắt đầu nguồn tiền.');
  dates.push(start,...(a.reconciliations||[]).map(r=>r.date));
- for(const date of new Set(dates))if((accountBalances(data,date)?.savings??0)<0)throw Error('Số dư tiết kiệm không đủ cho giao dịch.');
+ const balancesAt=balanceTimeline(data);
+ for(const date of new Set(dates))if((balancesAt(date)?.net.savings??0n)<0n)throw Error('Số dư tiết kiệm không đủ cho giao dịch.');
  if(deposits.length){
   const first=deposits.slice().sort()[0];
   const bankDates=new Set([...dates,...Object.keys(data.days),...Object.entries(data.incomes).map(([m,i])=>i.receivedOn||m+'-15'),...(data.receipts||[]).map(r=>r.date),...(a.transfers||[]).map(t=>t.date),...cardPayments(data).map(p=>p.date),...(data.cards?.adjustments||[]).filter(r=>!r.voided).map(r=>r.date)]);
-  for(const date of bankDates)if(date>=first&&(accountBalances(data,date)?.bank??0)<0)throw Error('Số dư ngân hàng không đủ để chuyển vào tiết kiệm.');
+  for(const date of bankDates)if(date>=first&&(balancesAt(date)?.net.bank??0n)<0n)throw Error('Số dư ngân hàng không đủ để chuyển vào tiết kiệm.');
  }
 }

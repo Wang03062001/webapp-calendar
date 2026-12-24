@@ -28,3 +28,22 @@ export function normalizeReceivables(raw,receipts){
  return result;
 }
 export function addReceipt(data,row){const next=normalizeCashEntries([...(data.receipts||[]),row]);normalizeReceivables(data.receivables||[],next);if(row.type==='savings-withdrawal'){const draft={...data,receipts:next};validateSavingsLedger(draft);validateFunds(draft);}data.receipts=next;if(Array.isArray(data.years)&&!data.years.includes(Number(row.date.slice(0,4))))data.years.push(Number(row.date.slice(0,4)));}
+// A paid loan is one event with two sides: the outgoing expense and the
+// receivable. Correct or cancel both together, never one of them alone.
+export function linkedLoan(data,id){
+ for(const [date,entry]of Object.entries(data.days))for(const item of entry.items)if(item.loanReceivableId===id)return {date,item};
+ return null;
+}
+export function updateLoan(data,id,{title,amount}){
+ if(!data.receivables?.some(r=>r.id===id))throw Error('Không tìm thấy khoản phải thu.');
+ const receivables=normalizeReceivables(data.receivables.map(r=>r.id===id?{...r,title,amount}:r),data.receipts||[]),saved=receivables.find(r=>r.id===id),loan=linkedLoan(data,id);
+ if(loan)Object.assign(loan.item,{title:saved.title,amount:saved.amount});
+ data.receivables=receivables;
+}
+export function cancelLoan(data,id){
+ if(!data.receivables?.some(r=>r.id===id))throw Error('Không tìm thấy khoản phải thu.');
+ if(data.receipts?.some(r=>r.type==='repayment'&&r.receivableId===id))throw Error('Khoản phải thu đã có lịch sử thu hồi, không thể xóa.');
+ const loan=linkedLoan(data,id);
+ if(loan)data.days[loan.date].items=data.days[loan.date].items.filter(item=>item!==loan.item);
+ data.receivables=data.receivables.filter(r=>r.id!==id);
+}

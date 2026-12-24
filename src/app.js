@@ -4,7 +4,7 @@ import {separateWallets,walletSource,walletName,fundWallet} from './wallet-model
 import {showResetDialog} from './reset-ui.js';
 import {isCardPaymentCategory} from './credit-types.js';
 import {validateMoneyChanges,validateCreditEdits,validateActualDates,validateSpendingSources} from './finance-validation.js';
-import {cashPeriodDetails,cashDayDetails,cashEvents,actualItem} from './cash-model.js';
+import {cashPeriodDetails,cashOutByDay,cashEvents,actualItem} from './cash-model.js';
 import {addMoney,sumMoney,wholeCurrencyMoney} from './money.js';
 import {salaryDate,plannedSalaryCycle} from './finance-date.js';
 import {currentWalletContent,localToday} from './current-wallet.js';
@@ -25,7 +25,7 @@ import { showSettings, needsCurrencySetup } from './settings-ui.js';
 import { showProfile } from './profile-ui.js';
 import { YEARS, MIN_YEAR, MAX_YEAR, getYears, addYear, removeYear, MAX_AMOUNT, amount, formatAmount, dayKey, monthKey, daysInMonth, monthSummary, yearSummary, savingsProgress, savingsTargets, savingsToDate, emptyData, normalizeData, CATEGORIES, categoryOf, expenseStatus, expenseRows } from './model.js';
 import { supabaseConfig } from './config.js';
-import { SupabaseClient } from './supabase.js';
+import { SupabaseClient, acceptLinkedSession } from './supabase.js';
 import { SyncController } from './sync.js';
 import { showAdmin, showPasswordReset, showRecovery } from './admin.js';
 import { debtsPanel, showDebtDialog } from './debts.js';
@@ -85,7 +85,19 @@ function persist() {
 }
 function canEdit() { return Boolean(cloud.user) && cloud.status !== 'loading'&&!cloud.resetting; }
 const visibleData = () => financeView(data, hasCreditAccess());
-const actualData=()=>readBook(cloud.confirmedData||emptyData(),activeRegion);
+// The acknowledged book never changes between acknowledgements, so one copy and
+// one calculation per period serve every panel. Treat both as read-only.
+let confirmed={document:undefined,region:null,book:null,cash:new Map()};
+function actualData(){
+  if(confirmed.document!==cloud.confirmedData||confirmed.region!==activeRegion)confirmed={document:cloud.confirmedData,region:activeRegion,book:readBook(cloud.confirmedData||emptyData(),activeRegion),cash:new Map()};
+  return confirmed.book;
+}
+function actualCash(period){
+  const book=actualData(),creditAllowed=hasCreditAccess(),key=JSON.stringify([period,creditAllowed,localToday()]);
+  if(!confirmed.cash.has(key))confirmed.cash.set(key,cashPeriodDetails(book,{...period,creditAllowed}));
+  return confirmed.cash.get(key);
+}
+const monthCash=()=>actualCash({year,month}),selectedDayCash=()=>actualCash({start:selectedKey(),end:selectedKey()});
 const actualView=()=>financeView(actualData(),hasCreditAccess());
 function hasCreditAccess() { return canEdit() && creditRole.userId === cloud.user.id && creditRole.allowed; }
 function canUseCredit(){return hasCreditAccess();}
@@ -216,7 +228,7 @@ function renderCurrentWallet() {
   node.innerHTML=markup;walletNode=node;walletMarkup=markup;motion.registerDetails(node);
   if(restoreFocus)(action?node.querySelector(`[data-action="${action}"]`):node.querySelector('summary'))?.focus({preventScroll:true});
 }
-function periodCash(){return cashPeriodDetails(actualData(),{year,month:view==='year'?null:month,creditAllowed:hasCreditAccess()});}
+function periodCash(){return actualCash({year,month:view==='year'?null:month});}
 function statsContent() {
  const d=periodCash(),credit=hasCreditAccess();
  return stat('wallet','Tiền vào thực tế',d.actualCashIn,separateWallets(actualData())?'Tiền nhận từ bên ngoài · mọi ví':'Ngân hàng + tiền mặt · theo ngày thực nhận','purple')
@@ -321,21 +333,20 @@ function calendarView() {
 function calendarPanel() {
   const start = (new Date(year, month, 1).getDay() + 6) % 7;
   const length = daysInMonth(year, month);
-  const cash=cashPeriodDetails(actualData(),{year,month,creditAllowed:hasCreditAccess()});
+  const cash=monthCash(),cashOut=cashOutByDay(cash),days=visibleData().days,today=localToday();
   return `<section class="card calendar-panel"><div class="card-heading"><div><h2>Tháng ${String(month + 1).padStart(2, '0')} <span class="muted">/ ${year}</span></h2><p>Mỗi ngày một kế hoạch nhỏ</p></div><div class="calendar-controls"><button class="button secondary small" data-action="today">Hôm nay</button><button class="icon-button rotate" data-action="prev" aria-label="Tháng trước" ${year === years()[0] && month === 0 ? 'disabled' : ''}>${icon('arrow')}</button><button class="icon-button" data-action="next" aria-label="Tháng sau" ${year === years().at(-1) && month === 11 ? 'disabled' : ''}>${icon('arrow')}</button></div></div>
     <div class="weekdays">${['THỨ 2', 'THỨ 3', 'THỨ 4', 'THỨ 5', 'THỨ 6', 'THỨ 7', 'CN'].map(d => `<span>${d}</span>`).join('')}</div>
     <div class="calendar-days">${Array.from({ length: start }, () => '<span class="empty-day" aria-hidden="true"></span>').join('')}${Array.from({ length }, (_, i) => {
-      const n = i + 1, entry = visibleData().days[dayKey(year, month, n)], total = cashDayDetails(actualData(),dayKey(year,month,n),{creditAllowed:hasCreditAccess()}).actualCashOut;
-      const today = dayKey(year,month,n)===localToday();
+      const n = i + 1, date = dayKey(year, month, n), entry = days[date], total = cashOut.get(date)||0;
       const amounts=new Map(), labels={receipt:'Tiền vào khác',savings:'Chi từ tiết kiệm',income:'Thu nhập',bank:'Chi từ ngân hàng',cash:'Tiền mặt',card:'Mua bằng thẻ tín dụng',payment:'Thanh toán thẻ tín dụng'};
       for(const item of entry?.items||[])if(!item.cardFeeMonth&&!isInternalMovement(item)){
-        const kind=separateWallets(data)&&item.fundId?fundWallet(item.fundId):moneyKind(item), mode=item.status==='cancelled'?'cancelled':expenseStatus(item)==='planned'||dayKey(year,month,n)>localToday()?'planned':isExpenseDraft(dayKey(year,month,n),item)?'draft':'',key=JSON.stringify([kind,mode]);
+        const kind=separateWallets(data)&&item.fundId?fundWallet(item.fundId):moneyKind(item), mode=item.status==='cancelled'?'cancelled':expenseStatus(item)==='planned'||date>today?'planned':isExpenseDraft(date,item)?'draft':'',key=JSON.stringify([kind,mode]);
         amounts.set(key,addMoney(amounts.get(key)||0,item.amount));
       }
-      for(const r of data.receipts||[])if(r.date===dayKey(year,month,n))amounts.set(JSON.stringify(['receipt','']),addMoney(amounts.get(JSON.stringify(['receipt','']))||0,r.amount));
+      for(const r of data.receipts||[])if(r.date===date)amounts.set(JSON.stringify(['receipt','']),addMoney(amounts.get(JSON.stringify(['receipt','']))||0,r.amount));
       const income=data.incomes[monthKey(year,month)];
-      if(income&&(income.receivedOn||dayKey(year,month,15))===dayKey(year,month,n))amounts.set(JSON.stringify(['income','']),addMoney(amounts.get(JSON.stringify(['income','']))||0,amount(income.salary),amount(income.bonus)));
-      return `<button class="calendar-day ${n === day ? 'selected' : ''} ${today ? 'today' : ''} ${(i + start) % 7 > 4 ? 'weekend' : ''}" data-day="${n}" aria-pressed="${n === day}" aria-label="Ngày ${n} tháng ${month + 1}, ${money(total)}"><span class="day-number">${String(n).padStart(2, '0')}</span>${[...amounts].filter(([,value])=>value).map(([key,value])=>{const [kind,mode]=JSON.parse(key);return `<small class="${mode==='cancelled'?'cancelled-entry':''}" data-money-kind="${mode==='cancelled'?'':escape(kind)}" title="${escape(labels[kind]||walletName(data,kind))}${mode?' · '+({planned:'Dự kiến',draft:'Chưa lưu',cancelled:'Đã hủy'})[mode]:''}: ${money(value)}">${mode?({planned:'DK ',draft:'Nháp ',cancelled:'Hủy '})[mode]:['income','receipt'].includes(kind)?'+ ':kind==='payment'?'↗ ':''}${formatAmount(value)}</small>`;}).join('')}${entry?.note?'<i class="note-indicator" title="Có ghi chú"></i>':''}</button>`;
+      if(income&&(income.receivedOn||dayKey(year,month,15))===date)amounts.set(JSON.stringify(['income',income.status==='planned'||date>today?'planned':'']),addMoney(amount(income.salary),amount(income.bonus)));
+      return `<button class="calendar-day ${n === day ? 'selected' : ''} ${date === today ? 'today' : ''} ${(i + start) % 7 > 4 ? 'weekend' : ''}" data-day="${n}" aria-pressed="${n === day}" aria-label="Ngày ${n} tháng ${month + 1}, ${money(total)}"><span class="day-number">${String(n).padStart(2, '0')}</span>${[...amounts].filter(([,value])=>value).map(([key,value])=>{const [kind,mode]=JSON.parse(key);return `<small class="${mode==='cancelled'?'cancelled-entry':''}" data-money-kind="${mode==='cancelled'?'':escape(kind)}" title="${escape(labels[kind]||walletName(data,kind))}${mode?' · '+({planned:'Dự kiến',draft:'Chưa lưu',cancelled:'Đã hủy'})[mode]:''}: ${money(value)}">${mode?({planned:'DK ',draft:'Nháp ',cancelled:'Hủy '})[mode]:['income','receipt'].includes(kind)?'+ ':kind==='payment'?'↗ ':''}${formatAmount(value)}</small>`;}).join('')}${entry?.note?'<i class="note-indicator" title="Có ghi chú"></i>':''}</button>`;
     }).join('')}</div><div class="money-legend">${canUseCredit()?'<span data-money-kind="payment">Thanh toán thẻ tín dụng</span>':''}<span data-money-kind="income">Lương & thưởng</span><span data-money-kind="bank">Chi từ ngân hàng</span><span data-money-kind="cash">Tiền mặt</span>${canUseCredit()?'<span data-money-kind="card">Mua bằng thẻ tín dụng</span>':''}</div><div class="calendar-bottom"><span><i></i> Ngày đang chọn <b class="today-legend"></b> Hôm nay</span><strong>Chi trực tiếp ${money(addMoney(cash.directTotal,cash.debtTotal))} · Trả thẻ ${money(cash.cardPaid)} · Thực chi ${money(cash.actualCashOut)} · Tín dụng ${money(cash.creditTotal)}</strong></div></section>`;
 }
 function incomePanel() {
@@ -356,7 +367,7 @@ function expenseEditor(item, index, date) {
       <label>Loại giao dịch<select data-field="movement" ${(item.loanReceivableId||item.debtPaymentId||item.cardFeeMonth||item.cardPaymentMonth||item.obligationId)?'disabled data-debt-linked':''}><option value="" ${!item.movement&&categoryOf(item)!=='Cho vay'?'selected':''}>Chi tiêu</option><option value="loan" ${!item.movement&&categoryOf(item)==='Cho vay'?'selected':''}>Cho vay</option><option value="withdraw" ${item.movement==='withdraw'?'selected':''}>Rút tiền mặt</option><option value="deposit" ${item.movement==='deposit'?'selected':''}>Nạp tiền vào ngân hàng</option><option value="save" ${item.movement==='save'?'selected':''}>Chuyển vào tiết kiệm</option></select></label><label>Số tiền · __CASH__<input aria-label="Số tiền khoản chi ${index + 1}" type="text" data-money data-money-kind="${moneyKind(item)}" maxlength="32" inputmode="decimal" placeholder="0" data-field="amount" ${(item.loanReceivableId || item.debtPaymentId || item.cardFeeMonth || item.cardPaymentMonth || item.obligationId) ? 'readonly' : ''} value="${item.amount ? formatAmount(item.amount) : ''}" /></label>
       <div class="expense-entry-meta"><label>Danh mục<select aria-label="Danh mục khoản chi ${index + 1}" data-field="category" ${(item.loanReceivableId || item.debtPaymentId || item.cardFeeMonth || item.cardPaymentMonth || item.obligationId) ? 'data-debt-linked disabled' : item.movement==='save'?'disabled data-movement-source':''}>${item.movement==='save'?'<option value="Chuyển tiền nội bộ" selected>Chuyển tiền nội bộ</option>':categoryOptions(categoryOf(item))}</select></label><label>Trạng thái<select aria-label="Trạng thái khoản chi ${index + 1}" data-field="status" ${(item.loanReceivableId || item.debtPaymentId || item.cardFeeMonth || item.cardPaymentMonth || item.obligationId) ? 'data-debt-linked disabled' : ''}><option value="planned" ${expenseStatus(item) === 'planned' ? 'selected' : ''}>Dự kiến</option><option value="paid" ${expenseStatus(item) === 'paid' ? 'selected' : ''}>${item.paymentMethod==='card'?'Đã phát sinh':'Đã thanh toán'}</option><option value="cancelled" ${item.status==='cancelled'?'selected':''}>Đã hủy</option></select></label></div>
       <div class="expense-entry-meta">${data.safety?.funds.length?`<label>Quỹ chi (không bắt buộc)<select data-field="fundId" ${item.loanReceivableId||item.obligationId||item.debtPaymentId||item.cardFeeMonth||item.cardPaymentMonth?'disabled data-debt-linked':item.movement==='save'?'disabled data-movement-source':''}><option value="">Không dùng quỹ</option>${data.safety.funds.filter(f=>(!f.archived&&(f.source!=='savings'||separateWallets(data)))||f.id===item.fundId).map(f=>`<option value="${escape(f.id)}" ${item.fundId===f.id?'selected':''}>${escape(f.name)}</option>`).join('')}</select></label>`:''}<label>Phương thức thanh toán<select aria-label="Phương thức khoản chi ${index+1}" data-field="paymentMethod" ${(item.loanReceivableId || item.debtPaymentId || item.cardFeeMonth || item.cardPaymentMonth || item.obligationId) ? 'disabled data-debt-linked' : isInternalMovement(item)?'disabled data-movement-source':item.fundId?'disabled data-fund-source':''}><option value="bank" ${item.paymentMethod === 'bank' && !(separateWallets(data)&&item.fundId) ? 'selected' : ''}>${item.movement==='save'?'Ngân hàng':'Tài khoản ngân hàng'}</option><option value="cash" ${!['bank','card','savings'].includes(item.paymentMethod)&&!(separateWallets(data)&&item.fundId) ? 'selected' : ''}>Tiền mặt</option>${separateWallets(data)&&data.accounts?.savings!==undefined?`<option value="savings" ${item.paymentMethod==='savings'&&!item.fundId?'selected':''}>Tiết kiệm</option>`:item.paymentMethod==='savings'?'<option value="savings" selected>Tiết kiệm · bản ghi cũ</option>':''}${separateWallets(data)?(data.safety?.funds||[]).filter(f=>!f.archived||f.id===item.fundId).map(f=>`<option value="${escape(fundWallet(f.id))}" ${f.id===item.fundId?'selected':''}>${escape(f.name)}</option>`).join(''):''}${canUseCredit()&&categoryOf(item)!=='Cho vay'?`<option value="card" ${item.paymentMethod === 'card' ? 'selected' : ''}>Thẻ tín dụng</option>`:''}</select></label></div>
-      ${item.paymentMethod==='card'?'<small class="linked-note">Giao dịch tín dụng được cộng riêng theo ngày mua, không tính vào tiền thực chi.</small>':''}${!item.movement&&categoryOf(item)==='Cho vay'&&!item.loanReceivableId?'<small class="linked-note">Khoản cho vay tiền mặt sẽ tạo khoản phải thu tương ứng khi bấm Lưu (không tính vào chi sinh hoạt).</small>':''}${item.movement==='save'?'<small class=linked-note>Ngân hàng giảm, tiết kiệm riêng tăng cùng số tiền. Không tính vào tiền thực chi hoặc tự cộng lịch sử tiết kiệm tháng.</small>':isInternalMovement(item)?'<small class=linked-note>Chuyển giữa ngân hàng và tiền mặt; tổng tài sản không đổi.</small>':''}${(item.loanReceivableId || item.debtPaymentId || item.cardFeeMonth || item.cardPaymentMonth || item.obligationId) ? `<small class="linked-note">${item.loanReceivableId ? 'Liên kết khoản phải thu · Xem trong Khoản phải thu.' : item.cardPaymentMonth ? 'Thanh toán sao kê · không cộng lại chi phí. Sửa/hủy trong Thẻ & sao kê.' : item.cardFeeMonth ? 'Phí liên kết sao kê · sửa trong Thẻ & sao kê.' : item.obligationId?'Khoản phải trả · Sửa/hủy trong Nền tảng an toàn.': 'Liên kết trả nợ · Sửa/hủy trong Khoản vay khác.'}</small>` : ''}</article>`;
+      ${item.paymentMethod==='card'?'<small class="linked-note">Giao dịch tín dụng được cộng riêng theo ngày mua, không tính vào tiền thực chi.</small>':''}${!item.movement&&categoryOf(item)==='Cho vay'&&!item.loanReceivableId?'<small class="linked-note">Khoản cho vay tiền mặt sẽ tạo khoản phải thu tương ứng khi bấm Lưu (không tính vào chi sinh hoạt).</small>':''}${item.movement==='save'?'<small class=linked-note>Ngân hàng giảm, tiết kiệm riêng tăng cùng số tiền. Không tính vào tiền thực chi hoặc tự cộng lịch sử tiết kiệm tháng.</small>':isInternalMovement(item)?'<small class=linked-note>Chuyển giữa ngân hàng và tiền mặt; tổng tài sản không đổi.</small>':''}${(item.loanReceivableId || item.debtPaymentId || item.cardFeeMonth || item.cardPaymentMonth || item.obligationId) ? `<small class="linked-note">${item.loanReceivableId ? 'Liên kết khoản phải thu · Sửa/hủy trong Khoản phải thu.' : item.cardPaymentMonth ? 'Thanh toán sao kê · không cộng lại chi phí. Sửa/hủy trong Thẻ & sao kê.' : item.cardFeeMonth ? 'Phí liên kết sao kê · sửa trong Thẻ & sao kê.' : item.obligationId?'Khoản phải trả · Sửa/hủy trong Nền tảng an toàn.': 'Liên kết trả nợ · Sửa/hủy trong Khoản vay khác.'}</small>` : ''}</article>`;
 }
 const expenseInputKey = (date,item) => JSON.stringify([activeRegion,date,item.id]);
 const isExpenseDraft = (date,item) => !protectedExpense(item) && (Boolean(cloud.expenseInputs[expenseInputKey(date,item)]) || !expenseConfirmed(cloud.confirmedExpenses,activeRegion,date,item));
@@ -382,6 +393,7 @@ function updateConfirmedExpenses() {
     if(item&&!isExpenseDraft(selectedKey(),item))element.remove();
   });
   const results=root.querySelector('#expense-results');if(results)results.innerHTML=expenseResults();
+  const receivables=root.querySelector('.receivables-panel');if(receivables){const open=receivables.querySelector('details')?.open;receivables.outerHTML=receivablesPanel(data);const details=root.querySelector('.receivables-panel details');if(details&&open)details.open=true;}
   if(['calendar','year'].includes(view)&&root.querySelector('.stats'))refreshTotals();
 }
 function dayPanel() {
@@ -390,7 +402,7 @@ function dayPanel() {
     <div class="expense-heading"><h3>Nhập khoản mới</h3><span>__CASH__</span></div>
     <div class="expense-list">${entry.items.map((item, index) => !isExpenseDraft(selectedKey(),item)||!visibleData().days[selectedKey()]?.items.some(i=>i===item)?'':expenseEditor(item,index,selectedKey())).join('')}</div>
     <button class="add-expense" data-action="add">${icon('plus')} Thêm khoản chi</button>
-    <div class="day-total"><span>Tổng tiền thực chi</span><strong id="day-total">${money(cashDayDetails(actualData(),selectedKey(),{creditAllowed:hasCreditAccess()}).actualCashOut)}</strong></div><div class="account-period"><span>Tiền ra các nguồn trong ngày</span><strong id="day-money-out">${money(cashDayDetails(actualData(),selectedKey(),{creditAllowed:hasCreditAccess()}).actualCashOut)}</strong></div><div class="planned-total"><span>Dự kiến</span><strong id="day-planned-total">${money(cashDayDetails(actualData(),selectedKey(),{creditAllowed:hasCreditAccess()}).plannedTotal)}</strong></div>
+    <div class="day-total"><span>Tổng tiền thực chi</span><strong id="day-total">${money(selectedDayCash().actualCashOut)}</strong></div><div class="account-period"><span>Tiền ra các nguồn trong ngày</span><strong id="day-money-out">${money(selectedDayCash().actualCashOut)}</strong></div><div class="planned-total"><span>Dự kiến</span><strong id="day-planned-total">${money(selectedDayCash().plannedTotal)}</strong></div>
     <div class="note-section"><label for="day-note">${icon('note')} Ghi chú</label><textarea id="day-note" maxlength="20000" placeholder="Ghi chú trong ngày" rows="2">${escape(entry.note)}</textarea></div>`;
 }
 function expenseBrowser() {
@@ -400,7 +412,7 @@ function expenseResults() {
   const allRows = expenseRows(visibleData(), year, month, { query: expenseQuery, category: expenseCategory, status: expenseFilterStatus, date: expenseDate });
   const rows = allRows.filter(item => !expenseSource || walletSource(data,item) === expenseSource);
   const filteredTotal = sumMoney(rows.filter(item => !['cancelled','draft'].includes(expenseStatus(item)) && !isExpenseDraft(item.date, item) && !isInternalMovement(item) && !item.cardFeeMonth && !item.cardPaymentMonth && (expenseSource === 'card' || !item.creditTracking)).map(item => item.amount));
-  return `<p class="search-summary">${rows.length} giao dịch · Tổng tiền thực chi tháng ${money(periodCash().actualCashOut)} · Tín dụng phát sinh ${money(periodCash().creditTotal)}</p><div class="expense-search-list">${rows.map(item => `<article class="expense-result"><button data-open-day="${item.date}"><time>${item.date.split('-').reverse().join('/')}</time><span><strong translate="no">${escape(item.title || 'Chưa đặt tên')}</strong><small>${escape(walletName(data,walletSource(data,item)))} · ${escape(categoryOf(item))} · ${expenseStatus(item)==='cancelled'?'Đã hủy':expenseStatus(item)==='paid'?(item.paymentMethod==='card'?'Đã phát sinh tín dụng':'Đã thanh toán'):'Dự kiến'}</small></span><strong data-money-kind="${moneyKind(item)}">${money(item.amount)}</strong></button>${!protectedExpense(item)&&!isExpenseDraft(item.date,item)?`<button class="text-button edit-expense" data-edit-expense="${escape(item.id)}" data-expense-date="${item.date}">Sửa nội dung</button>`:protectedExpense(item)?`<small class="linked-note">${item.loanReceivableId?'Liên kết khoản phải thu · Xem trong Khoản phải thu.':item.debtPaymentId?'Sửa/hủy trong Khoản vay khác.':item.obligationId?'Sửa/hủy trong Nền tảng an toàn.':item.legacyTransferId?'Chuyển nguồn nội bộ.':'Sửa/hủy trong Thẻ & sao kê.'}</small>`:'<small class="linked-note">Bản nháp chưa được xác nhận lưu.</small>'}</article>`).join('') || '<p>Không có khoản chi khớp bộ lọc.</p>'}</div>${rows.length ? `<div class="expense-filter-total"><span>Tổng tiền sau lọc</span><strong>${money(filteredTotal)}</strong></div>` : ''}`;
+  return `<p class="search-summary">${rows.length} giao dịch · Tổng tiền thực chi tháng ${money(periodCash().actualCashOut)} · Tín dụng phát sinh ${money(periodCash().creditTotal)}</p><div class="expense-search-list">${rows.map(item => `<article class="expense-result"><button data-open-day="${item.date}"><time>${item.date.split('-').reverse().join('/')}</time><span><strong translate="no">${escape(item.title || 'Chưa đặt tên')}</strong><small>${escape(walletName(data,walletSource(data,item)))} · ${escape(categoryOf(item))} · ${expenseStatus(item)==='cancelled'?'Đã hủy':expenseStatus(item)==='paid'?(item.paymentMethod==='card'?'Đã phát sinh tín dụng':'Đã thanh toán'):'Dự kiến'}</small></span><strong data-money-kind="${moneyKind(item)}">${money(item.amount)}</strong></button>${!protectedExpense(item)&&!isExpenseDraft(item.date,item)?`<button class="text-button edit-expense" data-edit-expense="${escape(item.id)}" data-expense-date="${item.date}">Sửa nội dung</button>`:protectedExpense(item)?`<small class="linked-note">${item.loanReceivableId?'Liên kết khoản phải thu · Sửa/hủy trong Khoản phải thu.':item.debtPaymentId?'Sửa/hủy trong Khoản vay khác.':item.obligationId?'Sửa/hủy trong Nền tảng an toàn.':item.legacyTransferId?'Chuyển nguồn nội bộ.':'Sửa/hủy trong Thẻ & sao kê.'}</small>`:'<small class="linked-note">Bản nháp chưa được xác nhận lưu.</small>'}</article>`).join('') || '<p>Không có khoản chi khớp bộ lọc.</p>'}</div>${rows.length ? `<div class="expense-filter-total"><span>Tổng tiền sau lọc</span><strong>${money(filteredTotal)}</strong></div>` : ''}`;
 }
 function yearView() {
   return `<section class="card annual-months"><div class="card-heading"><div><h2>Xem riêng từng tháng</h2><p>Chọn tháng để xem tổng thu, chi và tiết kiệm của tháng đó.</p></div><span class="tag">${year}</span></div><div class="month-grid" aria-label="Tổng kết theo tháng">${Array.from({ length: 12 }, (_, m) => `<button class="month-card" data-open-month="${m}"><span>Tháng ${String(m + 1).padStart(2, '0')}</span>${icon('arrow')}</button>`).join('')}</div></section>`;
@@ -420,9 +432,9 @@ function refreshTotals() {
   const cumulative=document.querySelector('#savings-cumulative');if(cumulative)cumulative.innerHTML=savingsCumulativeContent();
   motion.registerDetails(root);
   if (view === 'year') return;
-  document.querySelector('#day-money-out').textContent=money(cashDayDetails(actualData(),selectedKey(),{creditAllowed:hasCreditAccess()}).actualCashOut);
-  document.querySelector('#day-total').textContent = money(cashDayDetails(actualData(),selectedKey(),{creditAllowed:hasCreditAccess()}).actualCashOut);
-  document.querySelector('#day-planned-total').textContent = money(cashDayDetails(actualData(),selectedKey(),{creditAllowed:hasCreditAccess()}).plannedTotal);
+  document.querySelector('#day-money-out').textContent=money(selectedDayCash().actualCashOut);
+  document.querySelector('#day-total').textContent = money(selectedDayCash().actualCashOut);
+  document.querySelector('#day-planned-total').textContent = money(selectedDayCash().plannedTotal);
   if(document.querySelector('#income-total'))document.querySelector('#income-total').textContent = money(summary.salary + summary.bonus);
   document.querySelector('.calendar-panel').outerHTML = calendarPanel();
   document.querySelector('#expense-results').innerHTML = expenseResults();
@@ -793,16 +805,20 @@ function showAccount(initialMode = 'signin') {
 // Supabase email confirmation redirects back with a session in the URL fragment.
 const authHash = new URLSearchParams(location.hash.slice(1));
 const isRecoveryHash = authHash.get('type') === 'recovery';
-let recoverySession = null;
+let recoverySession = null, linkedSession = null;
 if (authHash.has('access_token') && authHash.has('refresh_token')) {
   const hashSession = { access_token: authHash.get('access_token'), refresh_token: authHash.get('refresh_token'), expires_in: Number(authHash.get('expires_in')) || 3600 };
   if (isRecoveryHash) recoverySession = hashSession;
-  else authClient.acceptSession(hashSession);
+  else linkedSession = hashSession;
   history.replaceState(null, '', location.pathname + location.search);
 }
 render();
 if (recoverySession) showPasswordReset(authClient, { recoverySession, onCompleted: () => cloud.open() });
-else if (authClient.session) cloud.open();
+else if (linkedSession) {
+  acceptLinkedSession(authClient, linkedSession, (linked, current) => ask([`Liên kết vừa mở sẽ đăng nhập vào tài khoản ${linked}.`, ...(current ? [`Tài khoản đang dùng: ${current}.`] : []), 'Chỉ tiếp tục nếu chính bạn đã yêu cầu liên kết này.'].join('\n')))
+    .catch(() => notify('Không mở được liên kết đăng nhập. Liên kết có thể đã hết hạn.'))
+    .finally(() => { if (authClient.session) cloud.open(); });
+} else if (authClient.session) cloud.open();
 window.addEventListener('online', () => { cloud.refresh(); void refreshCreditRole(true); });
 window.addEventListener('focus', () => { renderCurrentWallet();refreshActualDay();if (cloud.user) void refreshCreditRole(true); });
 document.addEventListener('visibilitychange', () => { if (!document.hidden) { renderCurrentWallet();refreshActualDay();cloud.refresh(); if (cloud.user) void refreshCreditRole(true); } });

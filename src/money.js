@@ -14,6 +14,13 @@ export function unitsMoney(units){
 export const sumMoney=values=>unitsMoney(Array.from(values).reduce((sum,value)=>sum+moneyUnits(value),0n));
 export const addMoney=(...values)=>sumMoney(values);
 export const subtractMoney=(value,...others)=>unitsMoney(others.reduce((sum,other)=>sum-moneyUnits(other),moneyUnits(value)));
+// Totals of dated integer amounts at any date, without rescanning the rows.
+export function runningUnits(rows){
+  const byDate=new Map();for(const {date,units} of rows)byDate.set(date,(byDate.get(date)||0n)+units);
+  const dates=[...byDate.keys()].sort(),totals=[0n];for(const date of dates)totals.push(totals.at(-1)+byDate.get(date));
+  const count=(date,inclusive)=>{let low=0,high=dates.length;while(low<high){const mid=(low+high)>>1;if(dates[mid]<date||inclusive&&dates[mid]===date)low=mid+1;else high=mid;}return low;};
+  return {through:date=>totals[count(date,true)],before:date=>totals[count(date,false)]};
+}
 export function wholeCurrencyMoney(value,currency='JPY',legacyValue){
   const units=moneyUnits(value);
   if(['JPY','VND'].includes(currency)&&units%1000n!==0n&&value!==legacyValue)throw Error('JPY và VND phải nhập số nguyên; số lẻ lịch sử được giữ nguyên.');
