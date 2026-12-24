@@ -1,8 +1,8 @@
 import {isTrackingCardPayment} from './credit-types.js';
-import {sumMoney,addMoney,subtractMoney,moneyUnits,unitsMoney} from './money.js';
+import {sumMoney,addMoney,subtractMoney,moneyUnits,unitsMoney,runningUnits} from './money.js';
 import {cardPayments,statementProgress} from './card-ledger.js';
 import {cardMoney,cardDate,validMonth,roundCard,statementNumbers} from './card-model.js';
-import {accountBalances,accountSource,isInternalMovement,movementSources} from './account-model.js';
+import {accountBalances,accountSource,balanceTimeline,isInternalMovement,movementSources} from './account-model.js';
 import {separateWallets,activeWalletTransfers,fundWallet,walletSource} from './wallet-model.js';
 const sources=['bank','cash','savings'];
 const fail=message=>{throw Error(message);};
@@ -46,12 +46,19 @@ export function normalizeSafety(raw,data){
  }
  return result;
 }
-export function fundBalance(data,id,date){
- const f=data.safety?.funds.find(f=>f.id===id);if(!f)return 0;
- const allocated=sumMoney(f.entries.filter(e=>e.date<=date).map(e=>e.direction==='allocate'?e.amount:-e.amount));
- const spent=sumMoney(Object.entries(data.days).filter(([day])=>day<=date).flatMap(([,entry])=>entry.items.filter(i=>i.fundId===id&&!['planned','cancelled','draft'].includes(i.status))).map(i=>i.amount));
- const transfers=separateWallets(data)?sumMoney(activeWalletTransfers(data).filter(t=>t.date<=date).map(t=>t.to===fundWallet(id)?t.amount:t.from===fundWallet(id)?-t.amount:0)):0;
- return addMoney(subtractMoney(allocated,spent),transfers);
+// Every dated change of each fund: allocations, spending and wallet transfers.
+function fundChanges(data){
+ const changes=new Map((data.safety?.funds||[]).map(f=>[f.id,f.entries.map(e=>({date:e.date,units:e.direction==='allocate'?moneyUnits(e.amount):-moneyUnits(e.amount)}))]));
+ if(!changes.size)return changes;
+ for(const [date,entry]of Object.entries(data.days))for(const i of entry.items)if(i.fundId&&!['planned','cancelled','draft'].includes(i.status))changes.get(i.fundId)?.push({date,units:-moneyUnits(i.amount)});
+ if(separateWallets(data)){const byWallet=new Map([...changes].map(([id,rows])=>[fundWallet(id),rows]));for(const t of activeWalletTransfers(data)){byWallet.get(t.to)?.push({date:t.date,units:moneyUnits(t.amount)});byWallet.get(t.from)?.push({date:t.date,units:-moneyUnits(t.amount)});}}
+ return changes;
+}
+export function fundBalance(data,id,date){return unitsMoney((fundChanges(data).get(id)||[]).reduce((sum,row)=>row.date<=date?sum+row.units:sum,0n));}
+// Same balances for many dates, in integer units, from one pass over the book.
+export function fundTimeline(data){
+ const funds=(data.safety?.funds||[]).map(f=>({id:f.id,source:f.source})),totals=new Map([...fundChanges(data)].map(([id,rows])=>[id,runningUnits(rows)]));
+ return date=>{const row={funds:{},reserved:{bank:0n,cash:0n,savings:0n}};for(const f of funds){const units=totals.get(f.id).through(date);row.funds[f.id]=units;row.reserved[f.source]+=units;}return row;};
 }
 export function reservedBySource(data,date){const result={bank:0,cash:0,savings:0};for(const f of data.safety?.funds||[])result[f.source]=addMoney(result[f.source],fundBalance(data,f.id,date));for(const key of sources)result[key]=roundCard(result[key]);return result;}
 export function validateFunds(data){
@@ -68,13 +75,14 @@ export function validateFunds(data){
  for(const r of data.accounts?.reconciliations||[])dates.add(r.date);
  for(const [month,i]of Object.entries(data.incomes))dates.add(i.receivedOn||month+'-15');
  for(const p of cardPayments(data))dates.add(p.date);
+ const fundsAt=fundTimeline(data),balancesAt=balanceTimeline(data,fundsAt);
  for(const date of dates){
-  for(const f of funds)if(fundBalance(data,f.id,date)<0)fail('Quỹ không đủ tiền.');
-  const reserved=reservedBySource(data,date),balances=accountBalances(data,date,{raw:true});
+  const {funds:held,reserved}=fundsAt(date),balances=balancesAt(date)?.raw;
+  for(const f of funds)if(held[f.id]<0n)fail('Quỹ không đủ tiền.');
   if(!balances&&separateWallets(data)&&data.accounts)continue; // Fund history carries into an explicitly confirmed later wallet baseline.
-  for(const source of sources)if(reserved[source]>Math.max(0,balances?.[source]??0))fail('Tiền dành cho quỹ vượt số dư nguồn. Hãy giải phóng quỹ hoặc chọn đúng quỹ khi chi.');
+  for(const source of sources)if(reserved[source]>0n&&reserved[source]>(balances?.[source]??0n))fail('Tiền dành cho quỹ vượt số dư nguồn. Hãy giải phóng quỹ hoặc chọn đúng quỹ khi chi.');
  }
- for(const f of funds)if(f.archived&&fundBalance(data,f.id,'9999-12-31')!==0)fail('Chỉ đóng quỹ khi đã giải phóng hết tiền.');
+ const last=fundsAt('9999-12-31');for(const f of funds)if(f.archived&&last.funds[f.id]!==0n)fail('Chỉ đóng quỹ khi đã giải phóng hết tiền.');
 }
 export function emergencySummary(data,date){const saved=sumMoney((data.safety?.funds||[]).filter(f=>f.kind==='emergency').map(f=>fundBalance(data,f.id,date)));const essential=data.safety?.essentialMonthly||0,months=data.safety?.reserveMonths||3;return {saved,essential,target:Number.isInteger(months)?unitsMoney(moneyUnits(essential)*BigInt(months)):roundCard(essential*months),monthsCovered:essential>0?saved/essential:null,targetMonths:months};}
 export function budgetRows(data,month){return (data.safety?.budgets||[]).filter(b=>b.month===month).map(b=>{

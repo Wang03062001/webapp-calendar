@@ -63,4 +63,6 @@ export function cashPeriodDetails(document,{year,month=null,start,end,asOf=tokyo
     directTotal:sumMoney(outflows.filter(r=>r.type==='direct').map(r=>r.amount)),debtTotal:sumMoney(outflows.filter(r=>r.type==='debt').map(r=>r.amount)),cardPaid:sumMoney(outflows.filter(r=>r.type==='card-payment').map(r=>r.amount)),
     credit:creditOverview(book,through)};
 }
+// The actual cash out of each day of a period, from one calculation of that period.
+export function cashOutByDay(details){const days=new Map();for(const r of details.outflows)days.set(r.date,addMoney(days.get(r.date)||0,r.amount));return days;}
 export const cashDayDetails=(book,date,options={})=>cashPeriodDetails(book,{start:date,end:date,...options});

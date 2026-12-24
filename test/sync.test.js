@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { SupabaseClient, CloudError } from '../src/supabase.js';
+import { SupabaseClient, CloudError, acceptLinkedSession } from '../src/supabase.js';
 import { SyncController, LOCAL_KEY } from '../src/sync.js';
 import { emptyData } from '../src/model.js';
 const storage = () => {
@@ -236,3 +236,47 @@ test('verifyRecovery does not persist a session until password reset completes a
 });
 
 
+test('idle polling reads only the revision and downloads the document when it changed',async t=>{
+ let remote={data:doc(1),revision:4},loads=0,checks=0;
+ const {sync,updates}=setup(t,{load:async()=>{loads++;return structuredClone(remote);},revision:async()=>{checks++;return remote?.revision||0;}});
+ await sync.open();assert.equal(loads,1);assert.equal(checks,0);
+ const shown=updates.length;sync.confirmedAt=null;await sync.refresh();
+ assert.equal(checks,1);assert.equal(loads,1);assert.equal(sync.status,'ready');assert.equal(updates.length,shown);assert.notEqual(sync.confirmedAt,null);
+ remote={data:doc(2),revision:5};await sync.refresh();assert.equal(loads,2);assert.equal(sync.revision,5);assert.equal(sync.data.goals['2026'],2);assert.equal(sync.confirmedData.goals['2026'],2);
+ remote=null;await sync.refresh();assert.equal(loads,3);assert.equal(sync.revision,0);assert.deepEqual(sync.data.goals,{});
+});
+test('a failed or late revision check never hides an error, a draft or another account',async t=>{
+ const row={data:doc(1),revision:4};let reply=async()=>4,loads=0;
+ const {sync}=setup(t,{load:async()=>{loads++;return structuredClone(row);},revision:()=>reply()});
+ await sync.open();reply=async()=>{throw new CloudError('offline','NETWORK');};await sync.refresh();assert.equal(sync.status,'error');assert.equal(sync.data.goals['2026'],1);
+ await sync.refresh();assert.equal(loads,2);assert.equal(sync.status,'ready');
+ const late=deferred();reply=()=>late.promise;const pending=sync.refresh();sync.save(doc(9));late.resolve(4);await pending;assert.equal(sync.status,'draft');assert.equal(sync.data.goals['2026'],9);
+});
+test('the revision check asks PostgREST for the revision column only',async()=>{
+ const urls=[],client=new SupabaseClient({url:'https://example.supabase.co',key:'public'},storage(),async url=>{urls.push(url);return new Response(JSON.stringify(urls.length===1?[{revision:7}]:[]));});
+ client.setSession({access_token:'user-token',refresh_token:'refresh',expires_at:Date.now()/1000+3600});
+ assert.equal(await client.revision('user-a'),7);assert.equal(await client.revision('user-a'),0);
+ assert.match(urls[0],/user_id=eq.user-a&select=revision&limit=1$/);
+});
+function linkClient(current){
+ const store=storage(),users={'link-token':{id:'link-user',email:'link@example.test'},'own-token':{id:'own-user',email:'own@example.test'}};
+ const client=new SupabaseClient({url:'https://example.supabase.co',key:'public'},store,async(url,{headers})=>{const user=users[headers.Authorization?.slice(7)];return new Response(JSON.stringify(user||{code:'bad_jwt'}),{status:user?200:401});});
+ if(current)client.setSession({access_token:current,refresh_token:'own-refresh',expires_at:Date.now()/1000+3600});
+ return {client,store};
+}
+const link={access_token:'link-token',refresh_token:'link-refresh',expires_in:3600};
+test('a session link never replaces the signed-in account without an answer that names both accounts',async()=>{
+ const {client,store}=linkClient('own-token'),before=store.getItem(client.sessionKey),asked=[];
+ assert.equal(await acceptLinkedSession(client,link,async(...accounts)=>{asked.push(accounts);return false;}),false);
+ assert.deepEqual(asked,[['link@example.test','own@example.test']]);assert.equal(store.getItem(client.sessionKey),before);assert.equal(client.session.access_token,'own-token');
+ assert.equal(await acceptLinkedSession(client,link,async()=>true),true);assert.equal(client.session.access_token,'link-token');
+});
+test('a session link asks a signed-out visitor too, and is rejected when its token is not valid',async()=>{
+ const {client}=linkClient(null);let asked=0;
+ assert.equal(await acceptLinkedSession(client,link,async(email,current)=>{asked++;assert.equal(current,null);return false;}),false);assert.equal(asked,1);assert.equal(client.session,null);
+ await assert.rejects(acceptLinkedSession(client,{...link,access_token:'forged'},async()=>true));assert.equal(client.session,null);
+});
+test('a session link for the account already in use needs no question',async()=>{
+ const {client}=linkClient('own-token');
+ assert.equal(await acceptLinkedSession(client,{...link,access_token:'own-token'},async()=>assert.fail('must not ask')),true);assert.equal(client.session.refresh_token,'link-refresh');
+});

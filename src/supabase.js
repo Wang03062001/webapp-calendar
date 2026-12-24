@@ -67,7 +67,7 @@ export class SupabaseClient {
     if (available !== true) throw new CloudError('Tên tài khoản đã được dùng, bị dành riêng hoặc không hợp lệ.', 'USERNAME_TAKEN');
     return this.acceptSession(await this.request(`/auth/v1/signup${redirectTo ? `?redirect_to=${encodeURIComponent(redirectTo)}` : ''}`, { method: 'POST', body: { email, password, data: { username } } }));
   }
-  async user() { return this.request('/auth/v1/user', { token: await this.token() }); }
+  async user(token = null) { return this.request('/auth/v1/user', { token: token || await this.token() }); }
   async isAdmin() { return this.request('/rest/v1/rpc/calendar_is_admin', { method: 'POST', body: {}, token: await this.token() }); }
   async accountAction(body) { return this.request('/functions/v1/account-settings', { method: 'POST', body, token: await this.token() }); }
   async adminAction(body) { return this.request('/functions/v1/admin-accounts', { method: 'POST', body, token: await this.token() }); }
@@ -85,7 +85,22 @@ export class SupabaseClient {
     const rows = await this.request(`/rest/v1/calendar_documents?user_id=eq.${encodeURIComponent(userId)}&select=data,revision&limit=1`, { token: await this.token() });
     return rows[0] || null;
   }
+  async revision(userId) {
+    const rows = await this.request(`/rest/v1/calendar_documents?user_id=eq.${encodeURIComponent(userId)}&select=revision&limit=1`, { token: await this.token() });
+    return rows[0]?.revision || 0;
+  }
   async save(data, revision) {
     return this.request('/rest/v1/rpc/save_calendar_document', { method: 'POST', token: await this.token(), body: { p_data: data, p_expected_revision: revision } });
   }
+}
+
+// Anyone can craft a link that carries a session, so it must not sign the
+// visitor in to (or over to) an account without showing whose account it is.
+export async function acceptLinkedSession(client, session, confirm) {
+  const linked = await client.user(session.access_token);
+  let current = null;
+  if (client.session) try { current = await client.user(); } catch { /* An unreadable session is still replaced only after the question. */ }
+  if (current?.id !== linked.id && !await confirm(linked.email || linked.id, current ? current.email || current.id : null)) return false;
+  client.acceptSession(session);
+  return true;
 }

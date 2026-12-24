@@ -1073,5 +1073,14 @@ Cho vay|Lending|貸付|대여|借出
 Khoản cho vay|Loan given|貸付金|대여금|借出款項
 Khoản cho vay tiền mặt sẽ tạo khoản phải thu tương ứng khi bấm Lưu (không tính vào chi sinh hoạt).|Cash loans create a matching receivable when saved (excluded from living expenses).|現金の貸付は保存時に対応する売掛・貸付債権を作成します（生活費には含めません）。|현금 대여는 저장 시 해당 미수금을 생성합니다(생활비 제외).|現金借出會在儲存時建立對應的應收款項（不計入生活支出）。
 Mục tiêu tháng|Monthly target|月間目標|월 목표|每月目標
+Sửa khoản cho vay|Edit this loan|貸付を編集|대여 수정|編輯此借出
+Hủy khoản cho vay|Cancel this loan|貸付を取り消す|대여 취소|取消此借出
+Khoản chi cho vay và khoản phải thu sẽ bị xóa cùng lúc. Số tiền quay lại nguồn đã chi.|The loan expense and its receivable are removed together. The money returns to the source it was paid from.|貸付の支出と貸付金の記録を同時に削除します。金額は支出元に戻ります。|대여 지출과 받을 채권이 함께 삭제됩니다. 금액은 지출한 출처로 돌아갑니다.|借出支出與應收款會一併刪除，金額會回到原支出來源。
+Khoản chi cho vay liên kết sẽ đổi cùng nội dung và số tiền. Để đổi ngày hoặc nguồn tiền, hãy hủy khoản cho vay rồi ghi lại.|The linked loan expense changes to the same description and amount. To change the date or source, cancel the loan and enter it again.|関連する貸付の支出も同じ内容と金額に変わります。日付や資金源を変えるには、貸付を取り消して入力し直してください。|연결된 대여 지출도 같은 내용과 금액으로 바뀝니다. 날짜나 자금 출처를 바꾸려면 대여를 취소하고 다시 입력하세요.|關聯的借出支出會改為相同的內容與金額。若要更改日期或資金來源，請取消此借出後重新輸入。
+Liên kết khoản phải thu · Sửa/hủy trong Khoản phải thu.|Linked receivable · Edit or cancel it in Receivables.|貸付金に連携・「貸付金」で編集または取り消しできます。|받을 채권과 연결됨 · 받을 채권에서 수정하거나 취소하세요.|已連結應收款 · 請在「應收款」中編輯或取消。
+Liên kết vừa mở sẽ đăng nhập vào tài khoản|The link you opened will sign in to the account|開いたリンクは次のアカウントにログインします：|방금 연 링크는 다음 계정으로 로그인합니다:|您開啟的連結將登入帳號
+Tài khoản đang dùng:|Account in use:|使用中のアカウント：|사용 중인 계정:|目前使用的帳號：
+Chỉ tiếp tục nếu chính bạn đã yêu cầu liên kết này.|Continue only if you requested this link yourself.|ご自身でこのリンクを依頼した場合のみ続けてください。|본인이 직접 이 링크를 요청한 경우에만 계속하세요.|僅在您本人要求此連結時才繼續。
+Không mở được liên kết đăng nhập. Liên kết có thể đã hết hạn.|The sign-in link could not be opened. It may have expired.|ログインリンクを開けませんでした。期限切れの可能性があります。|로그인 링크를 열 수 없습니다. 만료되었을 수 있습니다.|無法開啟登入連結，連結可能已過期。
 `;
 export const translations = Object.fromEntries(rows.trim().split('\n').filter(Boolean).map(row=>{const [key,...values]=row.split('|');return [key,values];}));

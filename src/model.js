@@ -4,7 +4,7 @@ import {sumMoney,addMoney,subtractMoney,moneyUnits} from './money.js';
 import {normalizeSafety,validateFunds} from './safety-model.js';
 import { normalizeBookSettings,normalizeRegionVisibility,COUNTRIES } from './region-model.js';
 import { normalizeCashEntries, normalizeReceivables, receiptTotals } from './receipt-model.js';
-import { normalizeAccounts, validateSavingsLedger, isCardPayment, isInternalMovement, movementSources, transferRows, accountBalances as accountBalancesForWallets, sourceOpening as sourceOpeningForWallets } from './account-model.js';
+import { normalizeAccounts, validateSavingsLedger, isCardPayment, isInternalMovement, movementSources, transferRows, balanceTimeline, sourceOpening as sourceOpeningForWallets } from './account-model.js';
 import { normalizeCurrencies } from './preferences.js';
 import { cardMoney, normalizeCards, migrateLegacyPayments, validateCardLinks, validMonth, cardDate } from './card-model.js';
 export const YEARS = Array.from({ length: 8 }, (_, i) => 2026 + i);
@@ -269,7 +269,8 @@ export function normalizeData(input) {
       const opening=sourceOpeningForWallets(result.accounts);
       if(!opening)throw Error('Cần thiết lập số dư trước ngày chuyển ví.');
       for(const t of transfers)if(!opening||t.date<(result.trackingStart||[opening.date,result.accounts.openedOn].sort()[0]))throw Error('Cần thiết lập số dư trước ngày chuyển ví.');
-      for(const date of dates)if(date>=first&&date>=opening.date){const b=accountBalancesForWallets(result,date);if(!b)throw Error('Chưa thiết lập nguồn tiền.');if([b.bank,b.cash,b.savings??0,...Object.values(b.funds||{})].some(n=>n<0))throw Error('Ví không đủ tiền cho giao dịch hoặc các giao dịch sau đó.');}
+      const balancesAt=balanceTimeline(result);
+      for(const date of dates)if(date>=first&&date>=opening.date){const b=balancesAt(date);if(!b)throw Error('Chưa thiết lập nguồn tiền.');if([...Object.values(b.net),...Object.values(b.funds)].some(n=>n<0n))throw Error('Ví không đủ tiền cho giao dịch hoặc các giao dịch sau đó.');}
     }
   }
   return result;

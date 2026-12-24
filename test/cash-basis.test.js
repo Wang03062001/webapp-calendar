@@ -5,7 +5,7 @@ import {normalizeData} from '../src/model.js';
 import {saveStatement,settleStatement,undoSettlement} from '../src/card-model.js';
 import {recordCardPayment,voidCardPayment,recordCardAdjustment,voidCardAdjustment,statementProgress} from '../src/card-ledger.js';
 import {accountBalances,moneyOut} from '../src/account-model.js';
-import {cashPeriodDetails,cashDayDetails} from '../src/cash-model.js';
+import {cashPeriodDetails,cashDayDetails,cashOutByDay} from '../src/cash-model.js';
 import {sumMoney} from '../src/money.js';
 import {salaryDate,plannedSalaryCycle,tokyoToday} from '../src/finance-date.js';
 const base=()=>{const d=newRegionalBook('JP');d.accounts={openedOn:'2026-10-01',bank:100000,cash:20000,savings:0,creditDebt:100000,creditLimit:500000,transfers:[]};return d;};
@@ -77,4 +77,14 @@ test('planned income and unconfirmed bills never turn into cash merely because t
  assert.equal(read(d,10).actualCashIn,0);assert.equal(read(d,11).actualCashOut,0);assert.equal(accountBalances(d,'2026-12-31').bank,100000);assert.equal(read(d,11).cardPaid,0);
  const next=structuredClone(d);next.incomes['2026-11']={salary:190000,bonus:0,status:'planned',receivedOn:'2026-11-15'};validateActualDates(d,next,'2026-11-04');next.incomes['2026-11'].status='received';assert.throws(()=>validateActualDates(d,next,'2026-11-04'));validateActualDates(d,next,'2026-11-15');assert.equal(read(next,11).actualCashIn,190000);
  const future=cashPeriodDetails(d,{year:2027,month:0,asOf:'2026-11-04',creditAllowed:true});assert.equal(future.closingCash,null);assert.equal(future.availableFunds,null);assert.equal(future.usageRatio,null);
+});
+test('daily cash out taken from one month calculation equals each separate day calculation',()=>{
+ for(const wallets of [false,true]){
+  const d=base();d.accounts.savings=5000;if(wallets)d.wallets={version:1,enabled:true,transfers:[{id:'w',date:'2026-11-03',from:'bank',to:'cash',amount:700,note:''}]};
+  const row=(date,id,amount,extra)=>(d.days[date]||={note:'',items:[]}).items.push({id,title:id,amount,status:'paid',paymentMethod:'bank',category:'Khác',...extra});
+  row('2026-11-02','a',100);row('2026-11-02','b',50.125,{paymentMethod:'cash'});row('2026-11-02','c',900,{paymentMethod:'card'});row('2026-11-03','d',300,{movement:'withdraw'});row('2026-11-03','e',200,{movement:'save',category:'Chuyển tiền nội bộ'});row('2026-11-04','f',80,{status:'planned'});row('2026-11-20','g',70);
+  const book=normalizeData(d),options={asOf:'2026-11-10',creditAllowed:true},days=cashOutByDay(cashPeriodDetails(book,{year:2026,month:10,...options}));
+  for(let n=1;n<=30;n++){const date=`2026-11-${String(n).padStart(2,'0')}`;assert.equal(days.get(date)||0,cashDayDetails(book,date,options).actualCashOut,date);}
+  assert.equal(days.get('2026-11-02'),150.125);
+ }
 });

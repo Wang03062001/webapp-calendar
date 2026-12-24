@@ -60,3 +60,22 @@ test('failed recovery read preserves the persistent conflict; explicit successfu
 test('conflict recovery cannot apply a late response to another signed-in account',async()=>{
  const f=fixture(),s=f.create();await s.open();edit(s);f.mode('conflict');await s.commit();f.mode(null);let release;f.holdRead(new Promise(r=>release=r));const recovery=s.useRemote();await s.logout();f.setUser('other-owner');f.holdRead(null);await s.open();const other=clone(s.data);release();await recovery;assert.equal(s.user.id,'other-owner');assert.deepEqual(s.data,other);assert.equal(s.conflicted,false);assert.equal(f.writes,1);
 });
+const rename=(s,title)=>{const d=clone(s.data);d.days['2026-11-04'].items[0].title=title;s.save(d);};
+test('an explicit save after a lost acknowledgement accepts the earlier write and then saves the newer draft',async()=>{
+ for(const reload of [false,true]){
+  const f=fixture();let s=f.create();await s.open();edit(s);f.mode('lost-ack');await s.commit();assert.equal(f.revision,2);assert.equal(s.revision,1);
+  f.mode('read-offline');rename(s,'Second explicit save');await s.commit();assert.equal(s.status,'error');assert.equal(f.writes,1);
+  if(reload)s=f.create();
+  f.mode(null);if(reload)await s.open();else await s.commit();
+  assert.equal(s.status,'ready');assert.equal(s.conflicted,false);assert.equal(f.writes,2);assert.equal(f.revision,3);assert.equal(s.revision,3);assert.equal(s.dirty,false);
+  assert.equal(f.remote.days['2026-11-04'].items[0].title,'Second explicit save');assert.equal(f.remote.days['2026-11-04'].items.length,1);assert.deepEqual(s.confirmedData,f.remote);
+ }
+});
+test('an explicit save after an uncertain write still stops when another device changed the document',async()=>{
+ for(const revision of [2,3]){
+  const f=fixture(),s=f.create();await s.open();edit(s);f.mode('lost-ack');await s.commit();const remote=clone(f.remote);
+  if(revision===2)remote.regional.vietnam.days['2026-11-02'].note='Other device updated VN';f.setRemote(remote,revision);
+  f.mode(null);rename(s,'Second explicit save');const draft=clone(s.data);await s.commit();
+  assert.equal(s.status,'conflict');assert.equal(f.writes,1);assert.equal(s.revision,1);assert.deepEqual(s.data,draft);assert.deepEqual(f.remote,remote);
+ }
+});
